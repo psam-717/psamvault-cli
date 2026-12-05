@@ -706,7 +706,10 @@ def mcp_use_command(
     caller_verdict = _refuse_agent("mcp-use", None)
     _require_terminal("mcp-use")
     try:
-        current = policy.read_document().get("mcp_use", mcp_use.DEFAULT_MODE)
+        # Compare the raw key. data.get("mcp_use", "audit") treats a missing
+        # key as already audit, so the command never writes it and the
+        # future-enforce notice keeps printing. Absence is not an explicit audit.
+        current = policy.read_document().get("mcp_use")
     except policy.PolicyDocumentError as exc:
         _fail(exc)
         return

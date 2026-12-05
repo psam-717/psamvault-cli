@@ -297,6 +297,71 @@ def test_an_explicit_audit_and_the_host_list_do_not_print_the_flip_notice():
     assert "future release" not in hosts.output
 
 
+def test_mcp_use_audit_writes_the_missing_key_and_the_notice_stops(monkeypatch):
+    """A file with no mcp_use key is not already audit.
+
+    ``policy mcp-use audit`` has to write the key. Showing the mode after
+    that must not repeat the future-enforce notice. Other keys stay.
+    """
+    as_human_terminal(monkeypatch)
+    confirm_yes(monkeypatch)
+    write_policy(
+        policy.POLICY_FILE,
+        {
+            "reveal": "human-only",
+            "entries": {"ledger-key": {"allow_hosts": ["api.ledger.example"]}},
+        },
+    )
+    result = runner.invoke(app, ["policy", "mcp-use", "audit"])
+    assert result.exit_code == 0, result.output
+    assert "already audit" not in result.output
+    assert "mcp_use is audit" in result.output
+    saved = json.loads(policy.POLICY_FILE.read_text(encoding="utf-8"))
+    assert saved["mcp_use"] == "audit"
+    assert saved["reveal"] == "human-only"
+    assert saved["entries"]["ledger-key"]["allow_hosts"] == ["api.ledger.example"]
+    row = audit.read(audit.AUDIT_FILE)[-1]
+    assert row["command"] == "policy mcp-use"
+    assert row["decision"] == "set"
+    assert row["mcp_use"] == "audit"
+    assert row["entry"] is None
+
+    shown = runner.invoke(app, ["policy", "mcp-use"])
+    assert shown.exit_code == 0, shown.output
+    assert "future release" not in shown.output
+    listed = runner.invoke(app, ["policy", "tools"])
+    assert "future release" not in listed.output
+
+
+def test_mcp_use_audit_when_the_key_is_already_audit_leaves_the_file(monkeypatch):
+    as_human_terminal(monkeypatch)
+    confirm_yes(monkeypatch)
+    write_policy(policy.POLICY_FILE, {"mcp_use": "audit", "reveal": "human-only"})
+    before = policy.POLICY_FILE.read_bytes()
+    result = runner.invoke(app, ["policy", "mcp-use", "audit"])
+    assert result.exit_code == 0, result.output
+    assert "already audit" in result.output
+    assert policy.POLICY_FILE.read_bytes() == before
+    assert audit.read(audit.AUDIT_FILE) == []
+
+
+def test_an_agent_still_cannot_write_audit_when_the_key_is_absent(monkeypatch):
+    as_human_terminal(monkeypatch)
+    confirm_yes(monkeypatch)
+    monkeypatch.setenv("PSAMVAULT_AGENT", "1")
+    write_policy(policy.POLICY_FILE, {"reveal": "human-only"})
+    before = policy.POLICY_FILE.read_bytes()
+    result = runner.invoke(app, ["policy", "mcp-use", "audit"])
+    assert result.exit_code == 1, result.output
+    assert "blocked" in result.output
+    saved = json.loads(policy.POLICY_FILE.read_text(encoding="utf-8"))
+    assert "mcp_use" not in saved
+    assert policy.POLICY_FILE.read_bytes() == before
+    row = audit.read(audit.AUDIT_FILE)[-1]
+    assert row["decision"] == "deny"
+    assert row["caller"] == "agent"
+
+
 def test_an_agent_may_list_tools_and_the_mode(monkeypatch):
     monkeypatch.setenv("PSAMVAULT_AGENT", "1")
     write_policy(

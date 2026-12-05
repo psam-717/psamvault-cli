@@ -121,7 +121,7 @@ The honest limit is the same as the rest of this guardrail. An agent that can wr
 
 The switch defaults to `audit`, including when `policy.json` does not exist and when an old file has no `mcp_use` key. In that mode the MCP records every use and does not refuse a tool that is not listed. That is deliberate. Shipping `enforce` as the silent default would refuse every existing MCP user on upgrade. You turn the refusal on yourself, after you have seen the trail and granted the tools you still want.
 
-A later release will treat a missing `mcp_use` as `enforce`. This release does not. `psamvault policy tools` and `psamvault policy mcp-use` say so when the key is absent, and they tell you to run `psamvault policy mcp-use audit` if you want grace to stay after that flip, or `enforce` to opt in now. Writing `"mcp_use": "audit"` yourself silences that notice. `psamvault policy hosts` does not print it.
+A later release will treat a missing `mcp_use` as `enforce`. This release does not. `psamvault policy tools` and `psamvault policy mcp-use` say so when the key is absent, and they tell you to run `psamvault policy mcp-use audit` if you want grace to stay after that flip, or `enforce` to opt in now. That `audit` command writes the key when it was missing, after you confirm, which is what silences the notice. Writing `"mcp_use": "audit"` yourself does the same. If the key is already `audit`, the command says so and does not rewrite the file. An agent is refused either way. `psamvault policy hosts` does not print the notice.
 
 ```bash
 # you, in your own terminal — one tool, one entry, one confirmation
