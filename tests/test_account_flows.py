@@ -7,12 +7,14 @@ status never carries the vault key, a token, or the password.
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 from cryptography.exceptions import InvalidTag
 
 import account_flows
 import api_client
+import config
 import session
 from crypto import (
     decrypt_vek,
@@ -202,6 +204,52 @@ def test_restore_from_kit_uses_the_account_inside_the_file(isolated_session, mon
     assert status["username"] == "from-kit"
     assert status["proof"] == "empty vault"
     assert status["recovery_codes"] is None
+
+
+def test_issue_recovery_codes_loads_the_keychain_pepper_when_the_env_var_is_unset(
+    monkeypatch, tmp_path
+):
+    """Dashboard code replacement must load a pepper that lives only in the keyring.
+
+    ``conftest.py`` sets ``PSAMVAULT_PEPPER``. This test removes it. The
+    in-memory keyring is the state after ``psamvault configure``.
+    ``issue_recovery_codes`` has to load that pepper before it derives,
+    the same way ``login_account`` already does. The API is a fake.
+    """
+    pepper = "c" * 64
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config.env")
+    (tmp_path / "config.env").write_text(
+        "PSAMVAULT_API_URL=https://test.example.com\n",
+        encoding="utf-8",
+    )
+    stored: dict[tuple[str, str], str] = {("psamvault", "config.pepper"): pepper}
+
+    def get_password(service, key):
+        return stored.get((service, key))
+
+    def set_password(service, key, value):
+        stored[(service, key)] = value
+
+    monkeypatch.setattr(config.keyring, "get_password", get_password)
+    monkeypatch.setattr(config.keyring, "set_password", set_password)
+    monkeypatch.setenv("PSAMVAULT_PEPPER", pepper)
+    payload = _login_payload()
+    monkeypatch.delenv("PSAMVAULT_PEPPER", raising=False)
+    assert os.environ.get("PSAMVAULT_PEPPER", "") == ""
+    session_data = {
+        "access_token": payload["access_token"],
+        "refresh_token": payload["refresh_token"],
+        "kdf_salt": payload["kdf_salt"],
+        "encrypted_vek": payload["encrypted_vek"],
+        "vek_iv": payload["vek_iv"],
+        "vek": TEST_VEK.hex(),
+    }
+    monkeypatch.setattr(api_client, "generate_recovery_codes_api", lambda **kwargs: {"ok": True})
+    codes = account_flows.issue_recovery_codes(PASSWORD, session_data)
+    assert len(codes) == 8
+    assert pepper not in "".join(codes)
+    assert PASSWORD not in "".join(codes)
 
 
 def test_issue_codes_requires_the_login_password(isolated_session, monkeypatch):
