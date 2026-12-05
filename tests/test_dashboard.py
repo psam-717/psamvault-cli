@@ -97,12 +97,50 @@ def _build_dashboard_app(monkeypatch, tmp_path, fake_keychain):
         return {"username": "alice"}
 
     def list_entries(access_token, refresh_token):
-        calls["list_entries"] += 1
-        return [dict(stored["entry"])]
+        calls["lightweight_entry_lists"] = calls.get("lightweight_entry_lists", 0) + 1
+        # GET /vault is a lightweight list: metadata only, no ciphertext.
+        row = stored["entry"]
+        if row is None:
+            return {"entries": [], "total": 0}
+        return {
+            "entries": [{
+                "id": "entry-1",
+                "site_name": row["site_name"],
+                "username_hint": row.get("username_hint"),
+                "created_at": row.get("updated_at"),
+                "updated_at": row.get("updated_at"),
+            }],
+            "total": 1,
+        }
 
     def list_keys(access_token, refresh_token):
+        calls["lightweight_key_lists"] = calls.get("lightweight_key_lists", 0) + 1
+        row = stored["key"]
+        if row is None:
+            return {"entries": [], "total": 0}
+        return {
+            "entries": [{
+                "id": "key-1",
+                "name": row["name"],
+                "service_hint": row.get("service_hint"),
+                "updated_at": row.get("updated_at"),
+            }],
+            "total": 1,
+        }
+
+    def export_entries(access_token, refresh_token):
+        calls["list_entries"] += 1
+        row = stored["entry"]
+        if row is None:
+            return []
+        return [dict(row)]
+
+    def export_keys(access_token, refresh_token):
         calls["list_keys"] += 1
-        return [dict(stored["key"])]
+        row = stored["key"]
+        if row is None:
+            return []
+        return [dict(row)]
 
     def get_entry(access_token, refresh_token, site_name):
         calls["get_entry"] += 1
@@ -129,6 +167,8 @@ def _build_dashboard_app(monkeypatch, tmp_path, fake_keychain):
     monkeypatch.setattr(api_client, "me", me)
     monkeypatch.setattr(api_client, "list_vault_entries", list_entries)
     monkeypatch.setattr(api_client, "list_api_key_entries", list_keys)
+    monkeypatch.setattr(api_client, "export_vault", export_entries)
+    monkeypatch.setattr(api_client, "export_api_keys", export_keys)
     monkeypatch.setattr(api_client, "get_vault_entry", get_entry)
     monkeypatch.setattr(api_client, "get_api_key_entry", get_key)
     monkeypatch.setattr(api_client, "add_vault_entry", add_entry)
@@ -245,7 +285,7 @@ def test_list_failure_is_an_error_not_an_empty_vault(client, monkeypatch):
     def boom(access_token, refresh_token):
         raise ConnectionError("backend down")
 
-    monkeypatch.setattr(api_client, "list_vault_entries", boom)
+    monkeypatch.setattr(api_client, "export_vault", boom)
     monkeypatch.setattr(dash_cache, "LIST_TTL_SECONDS", 0)
     dash_cache.CACHE.entries_at = 0
     response, body = _bootstrap(_test_client, query_string={"refresh": "1"})
@@ -423,7 +463,7 @@ def test_rotated_token_is_used_on_the_next_call(client, monkeypatch):
             session.update_tokens("rotated-access", "rotated-refresh")
         return []
 
-    monkeypatch.setattr(api_client, "list_vault_entries", list_entries)
+    monkeypatch.setattr(api_client, "export_vault", list_entries)
     _bootstrap(test_client)
     monkeypatch.setattr(dash_cache, "LIST_TTL_SECONDS", 0)
     _bootstrap(test_client)
@@ -440,7 +480,7 @@ def test_refresh_query_bypasses_a_cached_list_error(client, monkeypatch):
             raise ConnectionError("backend down")
         return []
 
-    monkeypatch.setattr(api_client, "list_vault_entries", list_entries)
+    monkeypatch.setattr(api_client, "export_vault", list_entries)
     first = test_client.get("/api/bootstrap")
     assert first.get_json()["entries"] is None
     state["fail"] = False
@@ -465,7 +505,7 @@ def test_expired_session_tells_the_user_which_command_restores_it(client, monkey
             hint="Run  psamvault login  to sign in again",
         )
 
-    monkeypatch.setattr(api_client, "list_vault_entries", expired)
+    monkeypatch.setattr(api_client, "export_vault", expired)
     failed = test_client.get("/api/bootstrap?refresh=1")
     body = failed.get_json()
     assert body["entries"] is None
@@ -473,7 +513,7 @@ def test_expired_session_tells_the_user_which_command_restores_it(client, monkey
     assert "pv list" in body["entries_error"]
     assert "pv login" in body["entries_error"]
 
-    monkeypatch.setattr(api_client, "list_vault_entries", lambda access_token, refresh_token: [])
+    monkeypatch.setattr(api_client, "export_vault", lambda access_token, refresh_token: [])
     restored = test_client.get("/api/bootstrap?refresh=1")
     restored_body = restored.get_json()
     assert restored_body["entries"] == []
@@ -517,7 +557,7 @@ def test_project_key_is_grouped_and_the_row_actions_use_the_stored_name(client, 
         seen["delete"] = name
         return {"ok": True}
 
-    monkeypatch.setattr(api_client, "list_api_key_entries", list_keys)
+    monkeypatch.setattr(api_client, "export_api_keys", list_keys)
     monkeypatch.setattr(api_client, "get_api_key_entry", get_key)
     monkeypatch.setattr(api_client, "delete_api_key_entry", delete_key)
     monkeypatch.setattr(dash_cache, "LIST_TTL_SECONDS", 0)
@@ -950,12 +990,25 @@ def _run_dashboard(monkeypatch, args: list[str]):
 
 
 def test_detail_and_list_gets_return_has_notes_and_not_the_text(client, monkeypatch):
-    """List and detail GETs name whether notes exist. They do not return the text."""
+    """List and detail GETs name whether notes exist. They do not return the text.
+
+    The mocked list matches GET /vault and GET /apikeys: no ciphertext.
+    has_notes still comes back true, from the export payload.
+    """
     test_client, _calls, _gets, _stored = client
+    listed = api_client.list_vault_entries("token", "refresh")
+    listed_keys = api_client.list_api_key_entries("token", "refresh")
+    assert "encrypted_blob" not in listed["entries"][0]
+    assert "iv" not in listed["entries"][0]
+    assert "password" not in listed["entries"][0]
+    assert "encrypted_blob" not in listed_keys["entries"][0]
+    assert "iv" not in listed_keys["entries"][0]
+    assert "api_key" not in listed_keys["entries"][0]
     response, body = _bootstrap(test_client)
     text = response.get_data(as_text=True)
     assert body["entries"][0]["has_notes"] is True
     assert body["api_keys"][0]["has_notes"] is True
+    assert "encrypted_blob" not in text
     assert "note text" not in text
     assert "key note" not in text
     assert "notes" not in body["entries"][0]
@@ -992,7 +1045,20 @@ def test_detail_and_list_gets_return_has_notes_and_not_the_text(client, monkeypa
         "encrypted_blob": blank_blob,
         "iv": blank_iv,
     }
-    monkeypatch.setattr(api_client, "list_vault_entries", lambda *_args, **_kwargs: [blank])
+    monkeypatch.setattr(
+        api_client,
+        "list_vault_entries",
+        lambda *_args, **_kwargs: {
+            "entries": [{
+                "id": "entry-2",
+                "site_name": "GitLab",
+                "username_hint": "bob",
+                "updated_at": "2026-09-03T12:00:00Z",
+            }],
+            "total": 1,
+        },
+    )
+    monkeypatch.setattr(api_client, "export_vault", lambda *_args, **_kwargs: [blank])
     monkeypatch.setattr(
         api_client,
         "get_vault_entry",
