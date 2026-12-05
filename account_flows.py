@@ -374,7 +374,12 @@ def issue_recovery_codes(password: str, session: dict) -> list[str]:
     The new codes are returned once. They are not written to the dashboard cache.
     The caller must already have passed the reveal gate: this function generates
     and stores the codes, and it does not decide who may see them.
+
+    The pepper is loaded here, the same way ``login_account`` loads it.
+    ``configure`` stores that pepper in the OS keychain and does not export it.
+    Deriving without that load raises ``PSAMVAULT_PEPPER is not set``.
     """
+    _require_configured()
     if not password:
         raise AccountFlowError("Your login password is required to replace recovery codes.")
     master = derive_master_password(password)
