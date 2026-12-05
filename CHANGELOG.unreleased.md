@@ -19,6 +19,7 @@
 ## Fixed
 
 - fix(recovery): `psamvault generate-codes` loads this machine's pepper from the OS keychain before it derives the master password, the same load `psamvault recover` already does. After a normal `configure` the pepper is not in the environment, and the command no longer raises `PSAMVAULT_PEPPER is not set` after the allow audit row. An unconfigured machine is told to run `psamvault configure`. The reveal gate is unchanged
+- fix(vault): a duplicate `psamvault add` prints `psamvault update <site>`, and a duplicate `psamvault generate --save` prints `psamvault update <site>` for the site that was passed. The hints no longer show the literal placeholders `{site}` and `{save}`
 - fix(reveal): `psamvault generate-codes` (and `psamvault recovery generate-codes`) and `psamvault restore` when it offers recovery codes go through the reveal gate before any prompt, code generation, or account change. An agent is refused and the existing codes stay. A human sees the same prompts, and both the allow and the deny write an audit row. The dashboard routes that issue codes, or restore with `generate_codes` true, use the same gate. `restore --no-codes` does not show codes and is not gated. No approval token covers the codes
 - fix(policy): match MCP tool entries the way `allow_hosts` matches names. A call named `project/.env/KEY` uses the policy key `KEY`, and several matching keys contribute their tool lists. The editor still stores the key that was typed
 - fix(keyring): `psamvault --version` and `--help` no longer read the OS keychain, so on Linux they print instead of crashing with `NoKeyringError` or hanging on a locked Secret Service prompt. `changelog` and `generate` (without `--save`) do not need the keychain either
@@ -34,6 +35,7 @@
 ## Tests
 
 - test(recovery): `generate-codes` with `PSAMVAULT_PEPPER` unset and the pepper only in an in-memory keyring stores the codes and writes the allow audit row. The API and the home directory are fakes
+- test(vault): a mocked conflict on `add github.com` and `generate --save gitlab.com` includes the real site name in the hint and does not include `{site}` or `{save}`
 - test(generate): `--save` does not print the password and `--show` does. An agent without `--save` is refused with a deny audit row and nothing is drawn or stored. `--save --show` is refused before saving. `--save` without `--show` is allowed and the value is not in the output. Also covered: a character from each enabled class, `--no-upper` and `--no-lower`, every class disabled, length bounds, the safe symbol set, and an invalid site name. The API is mocked and the keychain is in memory
 - test(reveal): an agent is refused for CLI `generate-codes`, CLI `restore`, dashboard `POST /auth/recovery-codes`, and dashboard `POST /auth/restore` with `generate_codes` true, before the API that stores codes is called, and a deny audit row is written. A human is allowed, the codes are shown, and an allow audit row is written. The gate runs before the password prompt. `restore --no-codes` is not a reveal
 - test(policy): `audit` with `ask_each_time` set does not ask, `enforce` still asks for a listed tool, and a missing `mcp_use` carries the future-enforce notice while an explicit `audit` does not
@@ -45,6 +47,7 @@
 ## Docs
 
 - docs(recovery): the command reference says `generate-codes` loads the keychain pepper the same way `recover` does, and that an unconfigured machine is sent to `psamvault configure`
+- docs(vault): the command reference says `add` and `generate --save` name `psamvault update` plus the site when that entry already exists, and that neither command overwrites it
 - docs(generate): the command reference, the agent reveal guardrail, SECURITY.md, the feature map, the configuration reference, installation, and the README describe `--show`, the safe symbol set, and that printing a generated password is gated. `generate --save` without `--show` is not
 - docs(guardrail): the command reference, the agent reveal guardrail, SECURITY.md, the web dashboard guide, the backup guide, the feature map, and the audit row schema list recovery codes as gated. `generate-codes` and `restore` (unless `--no-codes`) are refused for an agent before codes are stored. The dashboard issue and coded-restore routes use the same gate
 - docs(guardrail): the configuration reference, the command reference, the agent reveal guardrail and SECURITY.md say that `run_with_credential` exports `PSAMVAULT_AGENT=1` from the next psamvault-mcp release. psamvault-mcp 0.5.5 and earlier do not set it, so those child commands are classified `uncertain`. The guardrail guide also names `python -m main` (`main.py` is the top-level module) alongside `psamvault` and `pv`
