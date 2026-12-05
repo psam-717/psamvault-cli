@@ -807,7 +807,7 @@ Launch the web dashboard for psamvault. Clears the dashboard's cached bytecode, 
 
 The browser is opened with a one-time token in the URL fragment. The page exchanges that token once for an HttpOnly, SameSite=Strict cookie, and every API request needs that cookie. The terminal prints the real URL (`http://localhost:8500`, or `http://localhost:<port>` when it moved) without the token. If the browser does not open, the full one-time address is printed so you can open it yourself.
 
-The Origin allow-list is `http://127.0.0.1:<port>`, `http://localhost:<port>` and `http://[::1]:<port>` for the port that was bound. Notes are not in list or detail responses (`has_notes` is). Reveal loads them through the same gate as `get` and `ak-get`, and a save does not replace notes that were never revealed.
+The Origin allow-list is `http://127.0.0.1:<port>`, `http://localhost:<port>` and `http://[::1]:<port>` for the port that was bound. Notes are not in list or detail responses (`has_notes` is). The list derives that flag on this machine from one vault export and one API-key export, which include the ciphertext the lightweight list omits. The browser response does not include the notes text or the ciphertext. Reveal loads the text through the same gate as `get` and `ak-get`, and a save does not replace notes that were never revealed.
 
 The page can sign in, sign out, reset a forgotten password with a recovery code, and restore a machine from a backup passphrase or kit. Those steps run in the local server. `pv login`, `pv logout`, `pv recover`, and `pv restore` in the terminal do the same work and share the OS keychain session.
 
