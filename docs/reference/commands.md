@@ -518,7 +518,7 @@ Generates **8 one-time recovery codes**. Each code encrypts your VEK — store t
 
 This is one of the [gated commands](#agent-guardrail-commands). The check runs before the confirm prompt, the password prompt, and the call that stores the new set, so a refusal leaves the codes you already have. `psamvault recovery generate-codes` is the same command. An approval token for a vault entry does not cover these codes: the audit row names `generate-codes` and the entry is null.
 
-**When to run it:** right after signup or a restore, and any time you have used codes or lost the sheet they were on. It asks you to confirm your current login password before replacing the old set.
+**When to run it:** right after signup or a restore, and any time you have used codes or lost the sheet they were on. It asks you to confirm your current login password before replacing the old set. That check derives the master password from this machine's pepper. After `psamvault configure` the pepper is in the OS keychain, not in the shell, and this command loads it first — the same load `psamvault recover` does. You do not set `PSAMVAULT_PEPPER` yourself. It is not for a machine that has not been configured: that case stops and tells you to run `psamvault configure`.
 
 ### psamvault remaining-codes
 

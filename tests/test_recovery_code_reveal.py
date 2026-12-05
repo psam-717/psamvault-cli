@@ -8,6 +8,7 @@ or a real credential: the session, the API, and the keychain are fakes.
 
 from __future__ import annotations
 
+import os
 import re
 from unittest.mock import Mock, patch
 
@@ -18,6 +19,7 @@ import account_flows
 import api_client
 import audit
 import caller
+import config
 import dashboard.cache as dash_cache
 import reveal_gate
 import session
@@ -182,6 +184,60 @@ def test_an_entry_approval_does_not_cover_recovery_codes(monkeypatch, fake_keych
     assert not store.called
     assert _last_row()["decision"] == "deny"
     assert session.live_approval_for("github.com") is not None
+
+
+def test_generate_codes_loads_the_keychain_pepper_when_the_env_var_is_unset(monkeypatch, tmp_path):
+    """A normal configure leaves the pepper only in the keychain.
+
+    The suite sets ``PSAMVAULT_PEPPER`` in ``conftest.py``. This test removes
+    it and puts that value in a memory keyring, which is the state after
+    ``psamvault configure``. ``generate-codes`` has to load it before it
+    derives the master password. ``recover`` already does.
+    """
+    pepper = "b" * 64
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config.env")
+    (tmp_path / "config.env").write_text(
+        "PSAMVAULT_API_URL=https://test.example.com\n",
+        encoding="utf-8",
+    )
+    stored: dict[tuple[str, str], str] = {("psamvault", "config.pepper"): pepper}
+
+    def get_password(service, key):
+        return stored.get((service, key))
+
+    def set_password(service, key, value):
+        stored[(service, key)] = value
+
+    monkeypatch.setattr(config.keyring, "get_password", get_password)
+    monkeypatch.setattr(config.keyring, "set_password", set_password)
+    monkeypatch.setenv("PSAMVAULT_PEPPER", pepper)
+    session_data = _login_session()
+    monkeypatch.delenv("PSAMVAULT_PEPPER", raising=False)
+    assert os.environ.get("PSAMVAULT_PEPPER", "") == ""
+
+    _as_human(monkeypatch)
+
+    def store(**kwargs):
+        assert len(kwargs["codes"]) == 8
+        return {"detail": "ok", "remaining_codes": 8}
+
+    with patch("command.recovery_commands.is_logged_in", return_value=True), \
+         patch("api_client.ensure_session", return_value=session_data), \
+         patch("api_client.generate_recovery_codes_api", store), \
+         patch("command.recovery_commands.typer.confirm", return_value=True), \
+         patch("command.recovery_commands.secret_prompt", return_value=LOGIN_PASSWORD):
+        result = runner.invoke(app, ["generate-codes"])
+
+    assert result.exception is None, result.exception
+    assert result.exit_code == 0, result.output
+    assert "PSAMVAULT_PEPPER is not set" not in result.output
+    assert "YOUR RECOVERY CODES" in result.output
+    assert pepper not in result.output
+    row = _last_row()
+    assert row["decision"] == "allow"
+    assert row["command"] == "generate-codes"
+    assert row["entry"] is None
 
 
 def test_strict_mode_refuses_an_uncertain_caller_before_the_api(monkeypatch, tmp_path):
