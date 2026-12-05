@@ -1100,7 +1100,7 @@ With no mode, this prints the effective mode and what it does. An agent may run 
 
 `enforce` says so before it writes when no entry lists a tool: every MCP use of a stored secret will then be refused until you grant one. That is the point of the warning. The command still does what you confirmed.
 
-**When to run it:** `psamvault policy mcp-use` when you want to see the mode. `enforce` when the audit trail has shown you which tools are in use and you want anything else refused. `audit` to go back to recording without refusing. `off` when the list should be ignored and uses should still be recorded.
+**When to run it:** `psamvault policy mcp-use` when you want to see the mode. `enforce` when the audit trail has shown you which tools are in use and you want anything else refused. `audit` to record without refusing. If the key is missing, `audit` writes `"audit"` after you confirm, which is what keeps today's grace after a later release treats a missing key as `enforce`, and what stops the notice. If the key is already `audit`, the command says so and does not rewrite the file. `off` when the list should be ignored and uses should still be recorded. An agent is refused for every set, including writing `audit` onto a file that did not have the key. Listing the mode stays allowed.
 
 **What it is not for:** granting a tool, revealing a secret, or a silent migration. Nothing rewrites an old file to `enforce` on upgrade. An agent must not set it.
 
