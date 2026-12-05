@@ -139,6 +139,20 @@ def generate_codes():
     
     login_password = secret_prompt("  Confirm your current login password")
 
+    # configure stores the pepper in the OS keychain and does not export it.
+    # recover() loads that pepper through is_configured() before it derives.
+    # Without the same load, derive_master_password raises
+    # "PSAMVAULT_PEPPER is not set" after the allow audit row.
+    if not is_configured():
+        typer.echo(
+            "\n  Error: psamvault is not fully configured."
+            "\n  Run  psamvault configure  first to set up your device key."
+            "\n  Generating recovery codes requires this device's pepper"
+            " to derive your master password.\n",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
     # Verify the password by attempting to decrypt the stored VEK.
     # If decryption succeeds, the password is correct and we have the VEK.
     master = derive_master_password(login_password)
