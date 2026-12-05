@@ -142,7 +142,7 @@ def add(
                 f"\n ✗ Entry for '{site}' already exists in your vault.",
                 err=True,
             )
-            typer.echo(" → Use  psamvault update {site}  to modify it.", err=True)
+            typer.echo(f" → Use  psamvault update {site}  to modify it.", err=True)
             raise typer.Exit(code=1)
         except PsamVaultError as exc:
             print_error(exc)
@@ -827,7 +827,7 @@ def generate(
                     f"\n ✗ Entry for '{save}' already exists in your vault.",
                     err=True,
                 )
-                typer.echo(" → Use  psamvault update {save}  to modify it.", err=True)
+                typer.echo(f" → Use  psamvault update {save}  to modify it.", err=True)
                 raise typer.Exit(code=1)
             except PsamVaultError as exc:
                 print_error(exc)

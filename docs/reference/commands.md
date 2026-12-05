@@ -159,7 +159,7 @@ The optional `--login-url` flag stores the login page URL for use with `psamvaul
 | `--notes`, `-n` | Optional notes |
 | `--login-url` | Login page URL for use with `psamvault open` (e.g. `https://github.com/login`) |
 
-**When to run it:** when you create an account somewhere and want the credential stored now. Omit `--pass` to be prompted instead of putting the password in your shell history.
+**When to run it:** when you create an account somewhere and want the credential stored now. Omit `--pass` to be prompted instead of putting the password in your shell history. If that site is already in the vault, the command stops and prints `psamvault update` plus the site name you gave. That is the command that changes an existing entry. `add` does not overwrite it.
 
 ### psamvault get
 
@@ -277,7 +277,7 @@ psamvault generate --save github.com --user me@example.com
 psamvault generate --save github.com --user me@example.com --show
 ```
 
-`--save` stores the password and does not print it. The confirmation names the site, the length, and the character classes. `--show` prints the value as well. Without `--save`, a person at the terminal still sees the password.
+`--save` stores the password and does not print it. The confirmation names the site, the length, and the character classes. `--show` prints the value as well. Without `--save`, a person at the terminal still sees the password. If that site is already stored, the command stops and prints `psamvault update` plus the site you passed to `--save`. It does not overwrite.
 
 Printing is one of the [gated commands](#agent-guardrail-commands). An agent running `generate` with no `--save`, or with `--save --show`, is refused before a password is drawn and before anything is stored. The refusal is an audit row. `generate --save` without `--show` is allowed, because the value never reaches the output. A bare `generate` has no vault entry, so `psamvault approve` cannot cover it. `--save --show` names the site, so one approval for that site covers the print once, the same way `get` does.
 
