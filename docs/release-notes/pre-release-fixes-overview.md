@@ -36,7 +36,7 @@ The dashboard list showed `has_notes: false` for entries that have notes. `GET /
 
 Fix: [PR #120](https://github.com/psam-717/psamvault-cli/pull/120). Changelog: [PR #121](https://github.com/psam-717/psamvault-cli/pull/121).
 
-The dashboard's replace-codes action calls `issue_recovery_codes`, which derived the master password without loading config. A pepper that lives only in the OS keychain raised `PSAMVAULT_PEPPER is not set`. Sign-in on the same page already loaded the pepper. Replacing codes now does that load first, and an unconfigured machine is told to run `pv configure`. The reveal gate stays on the route that calls this function. This is independent of PR #111: that pull request changes the CLI command `generate-codes`, and this one changes the dashboard account flow. They do not edit the same lines.
+`issue_recovery_codes` derived the master password without loading config. A normally started `pv dashboard` does not hit that gap: `dashboard.create_app()` calls `config.load_config()` before any route runs (`dashboard/__init__.py`), and `psamvault dashboard` is the only production caller of `create_app()`. PR #120 guards `issue_recovery_codes` itself, for a direct caller that never went through `create_app`, and for a dashboard process that is still running when the pepper is configured afterwards. It is not a fix for a crash on a live dashboard that was started after configure. An unconfigured machine is told to run `pv configure`. The reveal gate stays on the route that calls this function. This is independent of PR #111: that pull request changes the CLI command `generate-codes`, and this one changes the dashboard account flow. They do not edit the same lines.
 
 ## Merge sequence
 

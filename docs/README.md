@@ -30,7 +30,7 @@ These pages are the full documentation. The [project README](../README.md) is th
 
 ## Release notes
 
-- [Pre-release fixes for 0.8.0](release-notes/pre-release-fixes-overview.md) — the four fixes found while checking `main` at `c8a5968`, with a link to each fix and its changelog.
+- [Pre-release fixes for 0.8.0](release-notes/pre-release-fixes-overview.md) — the five fixes found while checking `main` at `c8a5968`, with a link to each fix and its changelog.
 
 ## See also
 
