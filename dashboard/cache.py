@@ -217,7 +217,11 @@ def load_entries(refresh: bool = False) -> tuple[list | None, str | None]:
             return CACHE.entries, CACHE.entries_error
         auth = dict(CACHE.auth or {})
     try:
-        data = api_client.list_vault_entries(auth["access_token"], auth["refresh_token"])
+        # GET /vault is a lightweight page (no encrypted_blob, default limit 50).
+        # has_notes is derived from the ciphertext, so the list uses the export:
+        # one call, every row, blob included. The caller strips notes and the
+        # blob before anything is cached or returned to the browser.
+        data = api_client.export_vault(auth["access_token"], auth["refresh_token"])
     except (Exception, SystemExit) as exc:
         message, recovery = describe_failure(exc)
         with _lock:
@@ -236,7 +240,9 @@ def load_api_keys(refresh: bool = False) -> tuple[list | None, str | None]:
             return CACHE.api_keys, CACHE.api_keys_error
         auth = dict(CACHE.auth or {})
     try:
-        data = api_client.list_api_key_entries(auth["access_token"], auth["refresh_token"])
+        # GET /apikeys is the same kind of lightweight list. One export carries
+        # every blob. Plaintext notes on that payload are not copied out.
+        data = api_client.export_api_keys(auth["access_token"], auth["refresh_token"])
     except (Exception, SystemExit) as exc:
         message, recovery = describe_failure(exc)
         with _lock:
