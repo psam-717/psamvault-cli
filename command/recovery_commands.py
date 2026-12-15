@@ -124,6 +124,22 @@ def generate_codes():
     except RevealBlockedError as exc:
         exit_error(exc)
 
+    # After the allow audit row, before the confirm and the password prompt.
+    # configure stores the pepper in the OS keychain and does not export it.
+    # recover() loads that pepper through is_configured() before it asks for
+    # anything. The same load has to happen here, or derive_master_password
+    # raises "PSAMVAULT_PEPPER is not set". An unconfigured machine stops
+    # now, without asking for a password.
+    if not is_configured():
+        typer.echo(
+            "\n  Error: psamvault is not fully configured."
+            "\n  Run  psamvault configure  first to set up your device key."
+            "\n  Generating recovery codes requires this device's pepper"
+            " to derive your master password.\n",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
     session = api_client.ensure_session()
     
     typer.echo(
