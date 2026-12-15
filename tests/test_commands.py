@@ -564,3 +564,35 @@ def test_ak_update_nonexistent_key_shows_friendly_error():
     assert result.exit_code != 0
     assert "not found" in result.output.lower()
     assert "ak-list" in result.output
+
+
+def test_conflict_hints_name_the_entry_instead_of_a_placeholder():
+    """A duplicate add or generate --save tells you the real update command.
+
+    The hints used to print ``{site}`` and ``{save}`` because the strings
+    were missing the f prefix.
+    """
+    from errors import ConflictError
+
+    session = {"access_token": "t", "refresh_token": "r", "vek": "00" * 32}
+
+    def clash(*_args, **_kwargs):
+        raise ConflictError("An entry already exists")
+
+    with patch("api_client.ensure_session", return_value=session), \
+         patch("api_client.add_vault_entry", side_effect=clash):
+        added = runner.invoke(
+            app,
+            ["add", "github.com", "--user", "me@example.com", "--pass", "secret"],
+        )
+        saved = runner.invoke(
+            app,
+            ["generate", "--save", "gitlab.com", "--user", "me@example.com"],
+        )
+
+    assert added.exit_code == 1
+    assert "psamvault update github.com" in added.output
+    assert "{site}" not in added.output
+    assert saved.exit_code == 1, saved.output
+    assert "psamvault update gitlab.com" in saved.output
+    assert "{save}" not in saved.output
