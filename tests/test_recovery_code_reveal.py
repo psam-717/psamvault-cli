@@ -240,6 +240,51 @@ def test_generate_codes_loads_the_keychain_pepper_when_the_env_var_is_unset(monk
     assert row["entry"] is None
 
 
+def test_unconfigured_generate_codes_stops_after_the_allow_row_and_before_prompts(
+    monkeypatch, tmp_path
+):
+    """The reveal gate still records allow. Then a missing pepper stops the command.
+
+    No confirm and no password prompt. The user is told to run configure.
+    """
+    monkeypatch.delenv("PSAMVAULT_PEPPER", raising=False)
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config.env")
+    _as_human(monkeypatch)
+    events: list[str] = []
+
+    def confirm(*_args, **_kwargs):
+        events.append("confirm")
+        return True
+
+    def prompt(*_args, **_kwargs):
+        events.append("prompt")
+        return LOGIN_PASSWORD
+
+    session_touch = Mock(side_effect=AssertionError("the session must not be touched"))
+    store = Mock(side_effect=AssertionError("the code API must not be called"))
+
+    with patch("command.recovery_commands.is_logged_in", return_value=True), \
+         patch("api_client.ensure_session", session_touch), \
+         patch("api_client.generate_recovery_codes_api", store), \
+         patch("command.recovery_commands.typer.confirm", confirm), \
+         patch("command.recovery_commands.secret_prompt", prompt):
+        result = runner.invoke(app, ["generate-codes"])
+
+    assert result.exit_code == 1
+    assert events == []
+    assert not session_touch.called
+    assert not store.called
+    assert "Continue?" not in result.output
+    assert "psamvault configure" in result.output
+    assert "YOUR RECOVERY CODES" not in result.output
+    row = _last_row()
+    assert row["decision"] == "allow"
+    assert row["command"] == "generate-codes"
+    assert row["entry"] is None
+    assert row["caller"] == "human"
+
+
 def test_strict_mode_refuses_an_uncertain_caller_before_the_api(monkeypatch, tmp_path):
     """CliRunner has no TTY, so the caller is uncertain. ``strict`` refuses that."""
     (tmp_path / "policy.json").write_text('{"reveal": "strict"}\n', encoding="utf-8")
