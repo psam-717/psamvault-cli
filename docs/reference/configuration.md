@@ -159,7 +159,7 @@ An explicit `"mcp_use": "audit"` does not print it. `psamvault policy hosts` doe
 
 An unrecognised value is treated as `"audit"` and `psamvault policy tools` prints a warning. That is a different warning from the absent-key notice, and it does not repeat the planned-flip sentence. Treating a typo as `"enforce"` would refuse every tool. Granting a tool does not write `mcp_use`.
 
-`"audit"` is the grace mode: every use is recorded, and nothing that works today stops working. The in-chat question does not run in this mode, even if `ask_each_time` is true. Run [`psamvault policy mcp-use enforce`](commands.md#psamvault-policy-mcp-use) when you want an unlisted tool refused and, for a listed tool, the in-chat question. That command tells you when no entry lists a tool, which would refuse every use. Run `psamvault policy mcp-use audit` when you want to keep grace after the default flips.
+`"audit"` is the grace mode: every use is recorded, and nothing that works today stops working. The in-chat question does not run in this mode, even if `ask_each_time` is true. Run [`psamvault policy mcp-use enforce`](commands.md#psamvault-policy-mcp-use) when you want an unlisted tool refused and, for a listed tool, the in-chat question. That command tells you when no entry lists a tool, which would refuse every use. Run `psamvault policy mcp-use audit` when you want to keep grace after the default flips. If the key is absent, that command writes `"mcp_use": "audit"` after you confirm. The notice stops because the key is no longer missing. If the key is already `"audit"`, the command says so and leaves the file as it was. Loading the file still does not write the key. An agent cannot run the set.
 
 ### allow_tools
 
