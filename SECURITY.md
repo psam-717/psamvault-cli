@@ -58,8 +58,8 @@ long as it is handling them:
 | When you | The server receives | Which can open |
 |---|---|---|
 | sign up, log in, or set a new password | the pepper-derived `master` value, not the password you typed | the login key, and with it the VEK |
-| use a recovery code | the code itself, twice: once to check it and once to reset the password | the VEK copy wrapped under that code |
-| restore from a backup passphrase | the passphrase itself, twice | the VEK copy in that backup slot |
+| use a recovery code | the code itself | the VEK copy wrapped under that code |
+| restore from a backup passphrase | the passphrase itself | the VEK copy in that backup slot |
 
 The server checks each value against its Argon2id hash and does not store it. That protects you
 from someone who steals the database. It does **not** protect you from someone who controls the
