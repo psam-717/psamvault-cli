@@ -10,7 +10,7 @@ order: 10
 
 A secure command-line password vault for the terminal — **with a web dashboard**.
 
-Your credentials are **encrypted locally** before being sent to the server — the server never sees your plaintext passwords or your encryption key.
+Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext. Logging in does send it a value that could open your vault: see [What the server receives](../SECURITY.md#what-the-server-receives).
 
 Your entries live on the server, encrypted under a key that never changes — so losing a machine loses the **key**, not the data. That single sentence explains most of what is unusual about psamvault: what you back up, what you restore, and what the server is allowed to know.
 
@@ -62,17 +62,19 @@ The full key chain, including where each piece of material lives, is documented 
 
 ### What the server can see
 
-- The server stores only **encrypted blobs** — it cannot decrypt your vault.
+- The server stores your passwords, key values and notes only as **encrypted blobs**. What it stores is not enough to decrypt them.
+- It stores **labels** in plaintext so it can list and look up entries: site names, usernames, login URLs, API key names and services, note titles and categories.
 - It stores your **kdf_salt**, tied to your account.
 - It stores an encrypted copy of your **VEK** — decrypted locally at login, never sent in the clear.
 - It stores an **Argon2id hash** of your backup passphrase, which exists solely to verify a restore attempt.
-- It never sees your **pepper**, your **login password**, your entry **plaintext**, or your **backup passphrase**.
+- It never receives your **pepper**, the **login password** you type, or a stored password or key value in plaintext.
+- It does **receive** a value that could open your vault when you log in, use a recovery code or restore from a backup. It checks the value against a hash and does not store it. [SECURITY.md](../SECURITY.md#what-the-server-receives) has the details.
 
 ## Encryption at a glance
 
 - Your **login password** is never stored or transmitted in plaintext
 - Your **VEK** is stored locally only during an active session
-- The server stores only **encrypted blobs** — it cannot decrypt your vault
+- The server stores your secrets only as **encrypted blobs**
 - **AES-256-GCM** is used for all encryption (authenticated — detects tampering)
 - **PBKDF2-HMAC-SHA256** with 600,000 iterations for key derivation (NIST recommended minimum)
 - **Argon2id** is used to hash recovery codes and backup passphrases server-side (memory-hard, brute-force resistant)
