@@ -10,12 +10,24 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
+from crypto import encrypt_api_key
+
 runner = CliRunner()
 
 LIVE = "env/.env/openrouter_api_key"
 BAK_A = "env/.env.bak-20260911t114609z/openrouter_api_key"
 STORED = "atlas054probe/.env/my_custom_key"
 STANDALONE = "github_token"
+
+
+def _exported(entries: list[dict]) -> list[dict]:
+    """The rows as the export route sends them, each with its encrypted blob."""
+    rows = []
+    for entry in entries:
+        blob, iv = encrypt_api_key(bytes(32), entry["service_hint"], "sk-test", "")
+        rows.append({**entry, "encrypted_blob": blob, "iv": iv})
+    return rows
+
 
 AK_ENTRIES = [
     {"name": LIVE, "service_hint": "scan", "updated_at": "2026-09-26T00:00:00Z"},
@@ -37,8 +49,8 @@ def _stub(monkeypatch):
     monkeypatch.setattr("session.load_session", lambda: dict(SESSION))
     monkeypatch.setattr("api_client.list_vault_entries", lambda **kwargs: {"entries": [SITE], "total": 1})
     monkeypatch.setattr(
-        "api_client.list_api_key_entries",
-        lambda **kwargs: {"entries": AK_ENTRIES, "total": len(AK_ENTRIES)},
+        "api_client.export_api_keys",
+        lambda **kwargs: _exported(AK_ENTRIES),
     )
     monkeypatch.setattr("api_client.list_note_entries", lambda **kwargs: {"entries": [NOTE], "total": 1})
 
@@ -116,14 +128,13 @@ def test_a_long_source_label_does_not_break_the_columns(monkeypatch):
     monkeypatch.setattr("session.load_session", lambda: dict(SESSION))
     monkeypatch.setattr("api_client.list_vault_entries", lambda **kwargs: {"entries": [], "total": 0})
     monkeypatch.setattr(
-        "api_client.list_api_key_entries",
-        lambda **kwargs: {
-            "entries": [
+        "api_client.export_api_keys",
+        lambda **kwargs: _exported(
+            [
                 {"name": LIVE, "service_hint": "scan", "updated_at": "2026-09-26T00:00:00Z"},
                 {"name": backup_only, "service_hint": "scan", "updated_at": "2026-09-26T00:00:00Z"},
-            ],
-            "total": 2,
-        },
+            ]
+        ),
     )
     monkeypatch.setattr("api_client.list_note_entries", lambda **kwargs: {"entries": [], "total": 0})
 
