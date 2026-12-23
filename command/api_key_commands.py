@@ -15,7 +15,7 @@ from api_key_names import (
     prepare_list_items,
     resolve_api_key_name,
 )
-from api_key_view import print_api_key_groups
+from api_key_view import print_api_key_groups, rows_with_notes
 from crypto import decrypt_api_key, encrypt_api_key
 from error_ui import exit_error, print_error
 from errors import ConflictError, NotFoundError, PsamVaultError, RevealBlockedError
@@ -196,7 +196,6 @@ def ak_add(
                 service_hint=service,
                 encrypted_blob=encrypted_blob,
                 iv=iv,
-                notes=notes,
             )
         except ConflictError:
             typer.echo(
@@ -305,7 +304,8 @@ def ak_list(
     """
     List all stored API key entries.
 
-    Shows entry names, service hints, and notes — does not decrypt any keys.
+    Shows entry names, service hints, and notes. Notes are decrypted on this
+    machine. Key values are never shown.
     Keys stored via scan_and_protect(project_name=...) are grouped under their
     project name. Keys stored with no project are grouped under (unscoped).
     Backup copies of the same key fold onto the live .env row. Use --project
@@ -316,18 +316,17 @@ def ak_list(
         psamvault ak-list
         psamvault ak-list --project twitter-bot
     """
-    session = api_client.ensure_session()
+    session, vek = _get_session_and_key()
 
     with Spinner("Fetching your API keys"):
-        data = api_client.list_api_key_entries(
+        exported = api_client.export_api_keys(
             access_token=session["access_token"],
             refresh_token=session["refresh_token"],
         )
 
-    entries = data["entries"]
-    total = data["total"]
+    entries = rows_with_notes(vek, exported)
 
-    if total == 0:
+    if not entries:
         typer.echo("No API keys stored. Use  psamvault ak-add  to store one.\n")
         return
 
@@ -412,7 +411,6 @@ def ak_update(
             service_hint=updated_service,
             encrypted_blob=encrypted_blob,
             iv=iv,
-            notes=updated_notes,
         )
  
     typer.echo(f" API key '{name}' updated successfully\n")
