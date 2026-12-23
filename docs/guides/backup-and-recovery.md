@@ -212,7 +212,7 @@ psamvault backup rotate                 # asks only for a NEW passphrase
 
 - **Losing both halves of the backup is not survivable** *as a backup*: with no kit *and* no passphrase, the backup is gone. A **recovery code** is the only other independent way back in, which is why you keep both ([the other path](#the-other-independent-path-recovery-codes)).
 - **A kit left on the machine you lose was never a backup.** A kit on the machine you lose is not a backup — that includes the default location on your Desktop.
-- **No kit, no passphrase, no recovery code → there is no way back.** The server cannot unwrap the VEK — it holds no key — so nothing on the server can reconstruct your vault key for you.
+- **No kit, no passphrase, no recovery code → there is no way back.** Nothing stored on the server can unwrap the VEK, so it cannot reconstruct your vault key for you.
 - **There is no working machine to rotate from.** `rotate` and `create` both need a live session (the vault key, read from your keychain). Lose every working machine without a kit or a passphrase and neither command can help you.
 - **A rotated-away kit is refused online.** Restoring with a kit whose slot was revoked fails while you have connectivity, with a pointer to the current passphrase or a fresh kit. Offline it is still used, because the kit still holds the key.
 - **A backup is not a data backup.** If the server's data were lost, the kit would restore access to nothing — keep an [export dump](#backup-vs-data-dump) as well.
