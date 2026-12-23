@@ -13,12 +13,40 @@ table instead of pushing the date out of line.
 from __future__ import annotations
 
 import typer
+from cryptography.exceptions import InvalidTag
+
+from crypto import decrypt_api_key
 
 KEY_MIN = 28
 SOURCE_MIN = 28
 NAME_MIN = 28
 SERVICE_MIN = 22
 NOTES_MIN = 30
+
+UNREADABLE_NOTE = "(could not decrypt)"
+
+
+def rows_with_notes(vek: bytes, exported: list[dict]) -> list[dict]:
+    """The rows of an API key export, each with its note read from the encrypted blob.
+
+    The server's own ``notes`` field is ignored. Older versions of the CLI filled it with a
+    readable copy, and that copy can be out of date. The key itself is dropped here.
+    """
+    rows = []
+    for row in exported:
+        try:
+            note = decrypt_api_key(vek, row["encrypted_blob"], row["iv"]).get("notes") or None
+        except (InvalidTag, ValueError):
+            note = UNREADABLE_NOTE
+        rows.append(
+            {
+                "name": row.get("name"),
+                "service_hint": row.get("service_hint"),
+                "updated_at": row.get("updated_at"),
+                "notes": note,
+            }
+        )
+    return rows
 
 
 def _source_label(item: dict) -> str:
