@@ -186,7 +186,7 @@ List all entries.
 psamvault list
 ```
 
-Shows every stored entry in three labelled sections — **Site Credentials**, **API Keys** and **Secure Notes** — with the last-updated date. Does not decrypt entries.
+Shows every stored entry in three labelled sections — **Site Credentials**, **API Keys** and **Secure Notes** — with the last-updated date. Passwords, key values and secure notes are not shown. The notes on API keys are decrypted on this machine to show them.
 
 The **API Keys** section renders exactly what `psamvault ak-list` renders: keys grouped under their project (`(unscoped)` when stored with no project), the leaf name instead of the stored `project/.env/KEY` string, and backup copies of a key folded onto the live `.env` row as `(+N stale)`. Standalone keys come last, with service and notes.
 
@@ -224,7 +224,7 @@ Searches **site credentials**, **API keys** and **secure notes**. Matching entri
 |---|---|
 | `query` *(required)* | Search term — matches site name, username, and notes |
 
-**Results never print a value, for any caller.** A discovery command shows *what* matched; the value needs the reveal path — `get`, `ak-get` or `note-get` — which is decided and audited per entry. Each hidden line names that command (`hidden — run  psamvault get github.com`; a name containing a space is quoted). An agent is told to hand it to the human instead, because the reveal path is refused for an agent. Free-text fields obey the same rule, so a break-glass code kept in an entry's notes is not printed either. Each invocation writes one audited `discovery` row naming the caller, and never spends an approval. Use `psamvault list` to see *what* exists without decrypting anything at all. An API key stored as `project/.env/KEY` is named by its leaf with its project and source, the same way `ak-list` names it — and the reveal hint names the full stored name, which `ak-get` always accepts.
+**Results never print a value, for any caller.** A discovery command shows *what* matched; the value needs the reveal path — `get`, `ak-get` or `note-get` — which is decided and audited per entry. Each hidden line names that command (`hidden — run  psamvault get github.com`; a name containing a space is quoted). An agent is told to hand it to the human instead, because the reveal path is refused for an agent. Free-text fields obey the same rule, so a break-glass code kept in an entry's notes is not printed either. Each invocation writes one audited `discovery` row naming the caller, and never spends an approval. Use `psamvault list` to see *what* exists without searching for it. An API key stored as `project/.env/KEY` is named by its leaf with its project and source, the same way `ak-list` names it — and the reveal hint names the full stored name, which `ak-get` always accepts.
 
 **When to run it:** when you remember what an entry is *about* but not its exact name — then reveal the match with the `get` / `ak-get` / `note-get` command it prints.
 
@@ -352,7 +352,7 @@ psamvault ak-add gh-token --service GitHub   # prompts for key
 | `name` *(required)* | A unique label for this key, e.g. `xai-prod` |
 | `--service`, `-s` *(required)* | Service this key belongs to, e.g. `XAI` |
 | `--key`, `-k` | The API key value (omit to be prompted securely) |
-| `--notes`, `-n` | Optional notes e.g. 'read-only key' |
+| `--notes`, `-n` | Optional notes e.g. 'read-only key'. Encrypted together with the key |
 
 **When to run it:** when you mint a token for a tool or a project and want it stored encrypted rather than in a `.env`.
 
@@ -381,7 +381,7 @@ List all stored API key entries.
 psamvault ak-list
 ```
 
-Shows the key, its source file, and the last-updated date. Does not decrypt entries.
+Shows the key, its source file, and the last-updated date. Key values are never shown. Notes are decrypted on this machine: they are stored only inside the encrypted entry, and the server does not have a readable copy to list.
 
 Keys stored via `scan_and_protect(project_name=...)` are grouped under their project, and the key column is the leaf name (`MY_CUSTOM_KEY`), not the full `project/.env/MY_CUSTOM_KEY` string. Keys stored with no project are grouped under `(unscoped)`. Backup copies of the same key (`.env.bak-*`, `.env.old`, `.env.save`, a dated `.env.<digits>`) fold onto the live `.env` row as `(+N stale)`. A key that exists only as a backup stays visible and is marked `stale`. Standalone keys still show service and notes (notes truncated to 30 chars).
 
