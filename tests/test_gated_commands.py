@@ -213,7 +213,7 @@ def test_discovery_is_never_gated(monkeypatch):
     with patch("api_client.ensure_session", return_value=FAKE_SESSION), \
          patch("command.vault_commands.load_session", return_value=FAKE_SESSION), \
          patch("api_client.list_vault_entries", return_value=payload), \
-         patch("api_client.list_api_key_entries", return_value=empty), \
+         patch("api_client.export_api_keys", return_value=[]), \
          patch("api_client.list_note_entries", return_value=empty):
         result = runner.invoke(app, ["list"])
 
