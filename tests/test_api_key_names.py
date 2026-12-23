@@ -197,19 +197,24 @@ def test_ak_get_full_name_is_accepted(monkeypatch):
 
 
 def test_ak_list_prints_the_leaf_and_folds_stale_copies(monkeypatch):
+    from crypto import encrypt_api_key
     from main import app
+
+    def row(name, updated):
+        blob, iv = encrypt_api_key(bytes(32), "scan", "sk-test", "")
+        return {
+            "name": name, "service_hint": "scan", "updated_at": updated,
+            "encrypted_blob": blob, "iv": iv,
+        }
 
     monkeypatch.setattr("session.load_session", lambda: {
         "access_token": "x", "refresh_token": "x", "vek": "00" * 32,
     })
-    monkeypatch.setattr("api_client.list_api_key_entries", lambda **kwargs: {
-        "entries": [
-            {"name": LIVE, "service_hint": "scan", "updated_at": "2026-09-26T00:00:00Z"},
-            {"name": BAK_A, "service_hint": "scan", "updated_at": "2026-09-11T00:00:00Z"},
-            {"name": STORED, "service_hint": "scan", "updated_at": "2026-09-26T00:00:00Z"},
-        ],
-        "total": 3,
-    })
+    monkeypatch.setattr("api_client.export_api_keys", lambda **kwargs: [
+        row(LIVE, "2026-09-26T00:00:00Z"),
+        row(BAK_A, "2026-09-11T00:00:00Z"),
+        row(STORED, "2026-09-26T00:00:00Z"),
+    ])
     with patch("main.start_update_check"), \
          patch("main.check_and_show_upgrade_notice"), \
          patch("main.print_update_notice"):
