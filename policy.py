@@ -87,7 +87,7 @@ class Policy:
     entry_hosts: dict[str, list[str]] = field(default_factory=dict)
     # Effective MCP-use mode. Absent in the file means audit (record, do not
     # refuse). Unknown values are substituted with audit and named in warnings.
-    # A later release will treat a missing key as enforce. ``mcp_use_implicit``
+    # psamvault-mcp 0.7.0 treats a missing key as enforce. ``mcp_use_implicit``
     # is true only when the key was absent, so an explicit "audit" stays quiet.
     mcp_use: str = mcp_use.DEFAULT_MODE
     mcp_use_implicit: bool = True
@@ -98,6 +98,10 @@ class Policy:
     # Explicit ask_each_time values. Absent key means false and is not stored
     # here. A non-boolean is false, with a warning.
     entry_ask: dict[str, bool] = field(default_factory=dict)
+    # Files the MCP export tools may write besides the agent host's own.
+    export_paths: list[str] = field(default_factory=list)
+    # ``run_with_credential.allow_shell``. Only JSON true counts.
+    allow_shell: bool = False
 
 
 class HostRejected(Exception):
@@ -118,6 +122,14 @@ class ToolRejected(Exception):
 
 class McpUseRejected(Exception):
     """The mcp_use mode must not be written."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+class PathRejected(Exception):
+    """The file must not be written to export_paths."""
 
     def __init__(self, message: str):
         super().__init__(message)
@@ -189,6 +201,8 @@ def load(path: Path | None = None) -> Policy:
 
     _load_mcp_use(policy, data)
     _load_entry_hosts(policy, data)
+    _load_export_paths(policy, data)
+    _load_allow_shell(policy, data)
 
     # POSIX only: Windows reports 0o666 for every file regardless of its ACLs,
     # so the check would warn on every load there and be worse than useless.
@@ -253,7 +267,7 @@ def _load_mcp_use(policy: Policy, data: dict) -> None:
     """Absent ``mcp_use`` is audit. A bad value is audit too.
 
     Absence is not a ``warnings`` entry. ``policy tools`` and ``policy mcp-use``
-    print :data:`mcp_use.ABSENT_DEFAULT_NOTICE` from :func:`mcp_use_notice`.
+    say what it means for each psamvault-mcp version.
     An explicit mode, including ``audit``, clears ``mcp_use_implicit``.
     """
     if "mcp_use" not in data or data.get("mcp_use") is None:
@@ -301,6 +315,39 @@ def _load_entry_tools(policy: Policy, name: str, spec: dict) -> None:
         f"entries[{name!r}].ask_each_time must be true or false — treated as false"
     )
     policy.entry_ask[name] = False
+
+
+def _load_export_paths(policy: Policy, data: dict) -> None:
+    """Absolute file paths. The MCP ignores a relative one, so it is named here."""
+    paths = data.get("export_paths")
+    if paths is None:
+        return
+    if not isinstance(paths, list):
+        policy.warnings.append("export_paths must be a list — ignored")
+        return
+    for item in paths:
+        text = item.strip() if isinstance(item, str) else ""
+        if not text or not os.path.isabs(os.path.expanduser(text)):
+            policy.warnings.append(f"export_paths: {item!r} is not an absolute path — ignored")
+            continue
+        if text not in policy.export_paths:
+            policy.export_paths.append(text)
+
+
+def _load_allow_shell(policy: Policy, data: dict) -> None:
+    spec = data.get("run_with_credential")
+    if spec is None:
+        return
+    if not isinstance(spec, dict):
+        policy.warnings.append("run_with_credential must be an object — ignored")
+        return
+    flag = spec.get("allow_shell")
+    if flag is None:
+        return
+    if isinstance(flag, bool):
+        policy.allow_shell = flag
+        return
+    policy.warnings.append("run_with_credential.allow_shell must be true or false — treated as false")
 
 
 def matching_entry_key(entries: dict, name: str) -> str | None:
@@ -539,6 +586,93 @@ def set_mcp_use(mode: str, path: Path | None = None) -> tuple[str, bool]:
     data["mcp_use"] = mode
     write_document(data, target)
     return mode, True
+
+
+def same_file(left: str, right: str) -> bool:
+    """One file, however it is spelled: ``~``, ``..``, a link, or Windows case."""
+    def real(value: str) -> str:
+        return os.path.normcase(os.path.realpath(os.path.expanduser(value.strip())))
+
+    return real(str(left)) == real(str(right))
+
+
+def judge_export_path(value: str) -> str:
+    """The absolute path to store. Raises :class:`PathRejected` when it is not one file."""
+    text = (value or "").strip()
+    if not text:
+        raise PathRejected("A file path is required.")
+    if text.endswith(("/", os.sep)):
+        raise PathRejected(f"{value!r} is a folder. Name the file itself, for example its .env.")
+    target = os.path.abspath(os.path.expanduser(text))
+    if os.path.isdir(target):
+        raise PathRejected(f"{target} is a folder. Name the file itself, for example its .env.")
+    own = os.path.realpath(CONFIG_DIR)
+    if os.path.normcase(os.path.realpath(target)).startswith(os.path.normcase(own) + os.sep):
+        raise PathRejected(f"{target} belongs to psamvault. Exporting a key there would damage it.")
+    return target
+
+
+def _path_list(data: dict) -> list:
+    paths = data.get("export_paths", [])
+    if paths is None:
+        return []
+    if not isinstance(paths, list):
+        raise PolicyDocumentError("export_paths must be a list — not rewritten")
+    return paths
+
+
+def add_export_path(value: str, path: Path | None = None) -> tuple[str, bool]:
+    """Append one file. Returns ``(stored_path, changed)``."""
+    wanted = judge_export_path(value)
+    target = Path(path) if path is not None else POLICY_FILE
+    data = read_document(target)
+    paths = _path_list(data)
+    if any(isinstance(item, str) and same_file(item, wanted) for item in paths):
+        return wanted, False
+    paths.append(wanted)
+    data["export_paths"] = paths
+    write_document(data, target)
+    return wanted, True
+
+
+def listed_export_paths(value: str, path: Path | None = None) -> list[str]:
+    """The stored values that are this file, or are written exactly like it."""
+    target = Path(path) if path is not None else POLICY_FILE
+    return [
+        str(item)
+        for item in _path_list(read_document(target))
+        if str(item).strip() == value.strip()
+        or (isinstance(item, str) and item.strip() and value.strip() and same_file(item, value))
+    ]
+
+
+def remove_export_path(value: str, path: Path | None = None) -> list[str]:
+    """Remove every stored value that is this file. The file is not written when none is."""
+    target = Path(path) if path is not None else POLICY_FILE
+    removed = listed_export_paths(value, target)
+    if not removed:
+        return []
+    data = read_document(target)
+    data["export_paths"] = [item for item in _path_list(data) if str(item) not in removed]
+    write_document(data, target)
+    return removed
+
+
+def set_allow_shell(enabled: bool, path: Path | None = None) -> bool:
+    """Set ``run_with_credential.allow_shell``. Returns whether the file changed."""
+    target = Path(path) if path is not None else POLICY_FILE
+    data = read_document(target)
+    spec = data.get("run_with_credential")
+    if spec is None:
+        spec = {}
+    if not isinstance(spec, dict):
+        raise PolicyDocumentError("run_with_credential must be an object — not rewritten")
+    if spec.get("allow_shell") is enabled:
+        return False
+    spec["allow_shell"] = bool(enabled)
+    data["run_with_credential"] = spec
+    write_document(data, target)
+    return True
 
 
 def mcp_entry_names(entry: str) -> set[str]:

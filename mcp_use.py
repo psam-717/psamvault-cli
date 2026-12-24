@@ -30,9 +30,11 @@ flag is true. ``audit`` and ``off`` never ask. A no or a missing answer
 becomes deny ``ask-declined`` or ``ask-unanswered``. A denial is not asked
 back into an allow.
 
-A missing ``mcp_use`` key is still ``audit`` in this release.
-:data:`ABSENT_DEFAULT_NOTICE` says a later release will treat that absence as
-``enforce``. An explicit ``"audit"`` does not carry the notice.
+What a missing ``mcp_use`` key means is up to the installed psamvault-mcp, and
+this module cannot see which one that is. Before 0.7.0 it is ``audit``. From
+0.7.0 it is ``enforce``, with :data:`STARTER_TOOLS` allowed for every entry.
+:data:`ABSENT_DEFAULT_NOTICE` says both. An explicit mode does not carry the
+notice, and an explicit ``"enforce"`` does not get the starter tools.
 
 Discovery tools (``list_api_keys``, ``get_version``, and the rest of
 :data:`DISCOVERY`) do not decrypt a secret. They are not gated by this list.
@@ -57,6 +59,14 @@ TOOLS = (
     "browser_login",
     "export_key_to_mcp_config",
     "export_key_to_env_file",
+    "verify_api_key",
+)
+
+# Allowed for every entry by psamvault-mcp 0.7.0 and later when ``mcp_use`` is not
+# set. Keep identical to the MCP's copy.
+STARTER_TOOLS = (
+    "use_credential",
+    "browser_login",
     "verify_api_key",
 )
 
@@ -88,12 +98,13 @@ REASONS = (
 ALLOW = "allow"
 DENY = "deny"
 
-# Printed by `policy tools` and `policy mcp-use` when the key is absent, and
-# carried on McpPlan.notice so the MCP can show the same sentence. Not a
+# Carried on McpPlan.notice when the key is absent, so the MCP can show the same
+# sentence. `policy tools` and `policy mcp-use` print the longer version. Not a
 # policy.warnings entry: other commands must not repeat it.
 ABSENT_DEFAULT_NOTICE = (
     "mcp_use is not set, so it defaults to audit; "
-    "a future release will default to enforce; "
+    "psamvault-mcp 0.7.0 will default to enforce, and allow only "
+    "use_credential, browser_login and verify_api_key until you list another tool; "
     "run `psamvault policy mcp-use audit` to keep audit explicitly, "
     "or `enforce` to opt in now"
 )
