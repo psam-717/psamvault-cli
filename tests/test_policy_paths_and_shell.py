@@ -81,6 +81,31 @@ def test_a_bad_value_can_still_be_removed(human):
     assert saved()["export_paths"] == []
 
 
+def test_a_relative_value_does_not_count_as_allowed(human, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    policy.write_document({"export_paths": ["app.env"]})
+    result = run("allow-path", str(tmp_path / "app.env"))
+    assert "already allowed" not in result.output
+    assert saved()["export_paths"] == ["app.env", str(tmp_path / "app.env")]
+
+
+def test_the_psamvault_folder_is_refused_before_it_exists(human, monkeypatch, tmp_path):
+    folder = tmp_path / "not-there-yet"
+    monkeypatch.setattr(policy, "CONFIG_DIR", folder)
+    assert run("allow-path", str(folder)).exit_code == 1
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize("text", ["{not json", '{"run_with_credential": []}'])
+def test_turning_the_shell_off_in_a_broken_file_says_so(human, text):
+    policy.POLICY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    policy.POLICY_FILE.write_text(text, encoding="utf-8")
+    result = run("allow-shell", "off")
+    assert result.exit_code == 1
+    assert "already off" not in result.output
+    assert policy.POLICY_FILE.read_text(encoding="utf-8") == text
+
+
 def test_removing_an_unknown_file_fails(human, tmp_path):
     assert run("remove-path", str(tmp_path / "nope")).exit_code == 1
 

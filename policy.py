@@ -607,9 +607,23 @@ def judge_export_path(value: str) -> str:
     if os.path.isdir(target):
         raise PathRejected(f"{target} is a folder. Name the file itself, for example its .env.")
     own = os.path.realpath(CONFIG_DIR)
-    if os.path.normcase(os.path.realpath(target)).startswith(os.path.normcase(own) + os.sep):
+    real = os.path.normcase(os.path.realpath(target))
+    if real == os.path.normcase(own) or real.startswith(os.path.normcase(own) + os.sep):
         raise PathRejected(f"{target} belongs to psamvault. Exporting a key there would damage it.")
     return target
+
+
+def _names_file(item: object, value: str) -> bool:
+    """The stored value allows this file. A relative one is ignored on load, so it allows nothing."""
+    if not isinstance(item, str) or not os.path.isabs(os.path.expanduser(item.strip())):
+        return False
+    return same_file(item, value)
+
+
+def export_path_allowed(value: str, path: Path | None = None) -> bool:
+    """Whether a stored value already allows this file."""
+    target = Path(path) if path is not None else POLICY_FILE
+    return any(_names_file(item, value) for item in _path_list(read_document(target)))
 
 
 def _path_list(data: dict) -> list:
@@ -627,7 +641,7 @@ def add_export_path(value: str, path: Path | None = None) -> tuple[str, bool]:
     target = Path(path) if path is not None else POLICY_FILE
     data = read_document(target)
     paths = _path_list(data)
-    if any(isinstance(item, str) and same_file(item, wanted) for item in paths):
+    if any(_names_file(item, wanted) for item in paths):
         return wanted, False
     paths.append(wanted)
     data["export_paths"] = paths
@@ -658,15 +672,25 @@ def remove_export_path(value: str, path: Path | None = None) -> list[str]:
     return removed
 
 
+def _run_with_credential(data: dict) -> dict:
+    spec = data.get("run_with_credential")
+    if spec is None:
+        return {}
+    if not isinstance(spec, dict):
+        raise PolicyDocumentError("run_with_credential must be an object — not rewritten")
+    return spec
+
+
+def shell_allowed(path: Path | None = None) -> bool:
+    """The setting in the file. Unlike :func:`load`, raises when the file cannot be read."""
+    return _run_with_credential(read_document(path)).get("allow_shell") is True
+
+
 def set_allow_shell(enabled: bool, path: Path | None = None) -> bool:
     """Set ``run_with_credential.allow_shell``. Returns whether the file changed."""
     target = Path(path) if path is not None else POLICY_FILE
     data = read_document(target)
-    spec = data.get("run_with_credential")
-    if spec is None:
-        spec = {}
-    if not isinstance(spec, dict):
-        raise PolicyDocumentError("run_with_credential must be an object — not rewritten")
+    spec = _run_with_credential(data)
     if spec.get("allow_shell") is enabled:
         return False
     spec["allow_shell"] = bool(enabled)

@@ -792,7 +792,7 @@ def allow_path(
     caller_verdict = _refuse_agent("allow-path", wanted)
     _require_terminal("allow-path")
     try:
-        already = policy.listed_export_paths(wanted)
+        already = policy.export_path_allowed(wanted)
     except policy.PolicyDocumentError as exc:
         _fail(exc)
         return
@@ -912,7 +912,12 @@ def allow_shell(
     enabled = folded == "on"
     caller_verdict = _refuse_agent("allow-shell", None)
     _require_terminal("allow-shell")
-    if policy.load().allow_shell is enabled:
+    try:
+        already = policy.shell_allowed() is enabled
+    except policy.PolicyDocumentError as exc:
+        _fail(exc)
+        return
+    if already:
         typer.echo(f"  allow_shell is already {folded}.\n")
         return
     if enabled:
