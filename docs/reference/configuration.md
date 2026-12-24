@@ -263,7 +263,7 @@ Forensics for the reveal guardrail, one JSONL row per decision, `0600`, rotated 
 | `entry` | The entry the reveal, the destination change, or the MCP use was for, or `null` for a whole-vault dump, a mode change, recovery codes (`generate-codes`, `restore-codes`), or `generate` with no `--save` |
 | `host` | Present on a destination grant or removal: the hostname, never a secret. Omitted on reveal rows and on MCP-use rows |
 | `tool` | Present when the row is about an MCP tool: the tool name. Omitted on reveal rows |
-| `reason` | Present on an MCP use: one of `listed`, `not-listed`, `mcp-use-off`, `ask-declined`, `ask-unanswered`. Never a sentence |
+| `reason` | Present on an MCP use: one of `listed`, `not-listed`, `starter`, `mcp-use-off`, `ask-declined`, `ask-unanswered`. Never a sentence |
 | `mcp_use` | Present on an MCP use, and on `policy mcp-use`: the mode (`audit`, `enforce`, `off`) |
 | `ask` | Present on an MCP use, and on `policy ask-each-time`: whether `ask_each_time` applied (`true` or `false`) |
 | `caller` | The verdict: `human`, `uncertain`, `agent`, or `mcp` for a row the MCP server appends |
@@ -286,6 +286,7 @@ psamvault-mcp appends one row per use of a tool that decrypts a secret, whether 
 |---|---|
 | `listed` | The tool is in `allow_tools`, and `mcp_use` is `audit` or `enforce` |
 | `not-listed` | The tool is not in `allow_tools`. Deny when `mcp_use` is `enforce`, allow when it is `audit` |
+| `starter` | psamvault-mcp 0.7.0 or later, with `mcp_use` not set. The tool is `use_credential`, `browser_login` or `verify_api_key`, which every entry allows. Decision is allow |
 | `mcp-use-off` | `mcp_use` is `off`. The list was not consulted. Decision is allow |
 | `ask-declined` | The use would have been allowed, the entry asks each time, and the human said no |
 | `ask-unanswered` | The use would have been allowed, the entry asks each time, and the prompt did not complete |

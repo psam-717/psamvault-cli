@@ -84,12 +84,15 @@ DISCOVERY = frozenset({
 
 REASON_LISTED = "listed"
 REASON_NOT_LISTED = "not-listed"
+# psamvault-mcp 0.7.0 and later: mcp_use is not set, and the tool is one of STARTER_TOOLS.
+REASON_STARTER = "starter"
 REASON_OFF = "mcp-use-off"
 REASON_ASK_DECLINED = "ask-declined"
 REASON_ASK_UNANSWERED = "ask-unanswered"
 REASONS = (
     REASON_LISTED,
     REASON_NOT_LISTED,
+    REASON_STARTER,
     REASON_OFF,
     REASON_ASK_DECLINED,
     REASON_ASK_UNANSWERED,
