@@ -12,7 +12,7 @@ from cryptography.exceptions import InvalidTag
 import api_client
 import reveal_gate
 from api_key_names import parse_api_key_name, prepare_list_items
-from api_key_view import print_api_key_groups
+from api_key_view import print_api_key_groups, rows_with_notes
 from command.api_key_commands import _search_api_keys
 from crypto import decrypt_credentials, encrypt_credentials
 from error_ui import exit_error, print_error
@@ -383,7 +383,8 @@ def list_entries():
     """
     List all entries in your vault — site credentials, API keys, and secure notes.
 
-    Shows a combined overview of all entry types without decrypting anything.
+    Shows a combined overview of all entry types. API key notes are decrypted on
+    this machine to show them. No password, key value or secure note is shown.
     Use  psamvault site-list  for sites only,  psamvault ak-list  for API keys only,
     or  psamvault note-list  for notes only.
 
@@ -405,7 +406,7 @@ def list_entries():
     session = load_session()
 
     with Spinner("Fetching your API keys"):
-        ak_data = api_client.list_api_key_entries(
+        exported_keys = api_client.export_api_keys(
             access_token=session["access_token"],
             refresh_token=session["refresh_token"]
         )
@@ -421,8 +422,7 @@ def list_entries():
 
     site_entries = site_data["entries"]
     site_total = site_data["total"]
-    ak_entries = ak_data["entries"]
-    ak_total = ak_data["total"]
+    ak_entries = rows_with_notes(bytes.fromhex(session["vek"]), exported_keys)
     note_entries = note_data["entries"]
     note_total = note_data["total"]
 
@@ -446,7 +446,7 @@ def list_entries():
     typer.echo(f"\n  API KEYS")
     typer.echo(f"  {'─'*80}")
 
-    if ak_total == 0:
+    if not ak_entries:
         typer.echo("  No API keys stored. Use  psamvault ak-add  to store one.")
     else:
         print_api_key_groups(prepare_list_items(ak_entries))

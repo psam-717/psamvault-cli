@@ -10,7 +10,7 @@ One paragraph per capability: **what it is** and **when you reach for it**, with
 
 ## Vault credentials (site logins)
 
-Store a site's username, password, optional notes and optional login URL, encrypted locally before they are sent to the server. Reach for `psamvault add` when you create an account somewhere, `psamvault get` when you need the password in front of you, and `psamvault update` / `psamvault delete` when the login changes or the account goes away. `psamvault list` and `psamvault site-list` show what exists without decrypting anything. Full detail: [Vault entry commands](reference/commands.md#vault-entry-commands).
+Store a site's username, password, optional notes and optional login URL, encrypted locally before they are sent to the server. Reach for `psamvault add` when you create an account somewhere, `psamvault get` when you need the password in front of you, and `psamvault update` / `psamvault delete` when the login changes or the account goes away. `psamvault list` and `psamvault site-list` show what exists without showing a password. Full detail: [Vault entry commands](reference/commands.md#vault-entry-commands).
 
 ## API keys
 

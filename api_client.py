@@ -525,9 +525,12 @@ def add_api_key_entry(
     service_hint: str,
     encrypted_blob: str,
     iv: str,
-    notes: str | None = None,
 ) -> dict:
-    """POST /apikeys - store a new encrypted API key entry"""
+    """POST /apikeys - store a new encrypted API key entry.
+
+    A note belongs inside encrypted_blob. There is no parameter for it here, because the server
+    stores a separate ``notes`` field in the clear.
+    """
     def _call(token: str) -> dict:
         body: dict[str, str] = {
             "name": name,
@@ -535,8 +538,6 @@ def add_api_key_entry(
             "encrypted_blob": encrypted_blob,
             "iv": iv,
         }
-        if notes is not None:
-            body["notes"] = notes
         response = _post(
             f"{_base_url()}/apikeys",
             headers=_auth_headers(token),
@@ -620,17 +621,14 @@ def update_api_key_entry(
     service_hint: str,
     encrypted_blob: str,
     iv: str,
-    notes: str | None = None,
 ) -> dict:
-    """PUT /apikeys/{name} — update an existing API key entry."""
+    """PUT /apikeys/{name} — update an existing API key entry. A note goes in the blob."""
     def _call(token: str) -> dict:
         body: dict[str, str] = {
             "service_hint": service_hint,
             "encrypted_blob": encrypted_blob,
             "iv": iv,
         }
-        if notes is not None:
-            body["notes"] = notes
         response = _put(
             api_key_item_url(name),
             headers=_auth_headers(token),
