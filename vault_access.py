@@ -31,7 +31,10 @@ class DowngradeRefused(PsamVaultError):
 
 @dataclass
 class SignIn:
-    """A finished sign-in. ``auth_key`` proves the password again for a destructive request."""
+    """A finished sign-in. ``auth_key`` proves the password again for a destructive request.
+
+    It is None after a version 1 login, and only then.
+    """
 
     result: dict = field(repr=False)
     vek: bytes = field(repr=False)
@@ -47,7 +50,9 @@ class SignIn:
             vek=self.vek.hex(),
             encrypted_vek=self.result["encrypted_vek"],
             vek_iv=self.result["vek_iv"],
-            auth_version=self.result.get("auth_version") or 1,
+            # From the login that was used, not from what the server says about it. Otherwise a server
+            # could have new entries stored without binding them to their place.
+            auth_version=1 if self.auth_key is None else 2,
         )
 
 
