@@ -24,6 +24,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -129,8 +130,15 @@ def normalise_code(code: str) -> str:
 
 
 def is_v2_code(code: str) -> bool:
-    """Version 1 codes have 12 characters. The length decides which form is sent."""
     return len(normalise_code(code)) == CODE_LENGTH
+
+
+def is_v1_code(code: str) -> bool:
+    """Exactly what version 1 made: 12 hexadecimal characters, in three groups or in one.
+
+    Such a code is sent as it is, so nothing that could be a mistyped version 2 code may pass.
+    """
+    return re.fullmatch(r"[0-9A-Fa-f]{4}(-?)[0-9A-Fa-f]{4}\1[0-9A-Fa-f]{4}", code) is not None
 
 
 # ── Entries ───────────────────────────────────────────────────────────────────

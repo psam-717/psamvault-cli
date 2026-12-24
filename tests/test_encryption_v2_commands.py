@@ -96,6 +96,10 @@ def test_a_swapped_entry_is_refused_by_name(server):
     assert "for-the-bank" not in output
     assert "could not decrypt" in run("site-list")
 
+    del user["vault"]["github.com"]["id"]
+    user["vault"]["bank.example"]["iv"] = "not hex"
+    assert run("site-list").count("could not decrypt") == 2
+
 
 def test_backups_and_codes_need_the_password_and_send_no_secret(server, tmp_path):
     user = server.add_user("psam", PASSWORD, version=2)

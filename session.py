@@ -201,31 +201,42 @@ def _account_mark(username: str) -> str:
     return hashlib.sha256(f"{server}|{username}".encode("utf-8")).hexdigest()
 
 
-def _v2_marks() -> list[str]:
+def _v2_marks() -> list[str] | None:
+    """The remembered accounts. None when the file is there and cannot be read."""
+    if not V2_ACCOUNTS_FILE.exists():
+        return []
     try:
         marks = json.loads(V2_ACCOUNTS_FILE.read_text(encoding="utf-8"))
+        return [str(mark) for mark in marks] if isinstance(marks, list) else None
     except (OSError, ValueError):
-        return []
-    return [str(mark) for mark in marks] if isinstance(marks, list) else []
+        return None
+
+
+def _write_v2_marks(marks: list[str]) -> None:
+    """Replace the file in one step, so an interrupted write cannot leave half of it."""
+    SESSION_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = V2_ACCOUNTS_FILE.with_name(f"{V2_ACCOUNTS_FILE.name}.{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(marks), encoding="utf-8")
+    os.replace(temporary, V2_ACCOUNTS_FILE)
 
 
 def has_used_v2(username: str) -> bool:
-    return _account_mark(username) in _v2_marks()
+    """True as well when the file is damaged: then any account may be one of them."""
+    marks = _v2_marks()
+    return marks is None or _account_mark(username) in marks
 
 
 def remember_v2(username: str) -> None:
     marks, mark = _v2_marks(), _account_mark(username)
-    if mark in marks:
-        return
-    SESSION_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
-    V2_ACCOUNTS_FILE.write_text(json.dumps([*marks, mark]), encoding="utf-8")
+    if marks is not None and mark not in marks:
+        _write_v2_marks([*marks, mark])
 
 
 def forget_v2(username: str) -> None:
     """After the account itself is deleted."""
-    marks = [mark for mark in _v2_marks() if mark != _account_mark(username)]
-    if V2_ACCOUNTS_FILE.exists():
-        V2_ACCOUNTS_FILE.write_text(json.dumps(marks), encoding="utf-8")
+    marks, mark = _v2_marks(), _account_mark(username)
+    if marks and mark in marks:
+        _write_v2_marks([other for other in marks if other != mark])
 
 
 # ── Token expiry (proactive refresh) ─────────────────────────────────────────

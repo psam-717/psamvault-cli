@@ -7,6 +7,7 @@ to the server depending on where it was typed. Nothing here prints.
 from __future__ import annotations
 
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from cryptography.exceptions import InvalidTag
@@ -60,7 +61,8 @@ def _prelogin(username: str) -> dict | None:
 
 def _open_vek(wrap: bytes, result: dict) -> bytes:
     try:
-        return crypto_v2.unwrap_vek(wrap, result["encrypted_vek"], result["vek_iv"])
+        with _damaged_is_wrong():
+            return crypto_v2.unwrap_vek(wrap, result["encrypted_vek"], result["vek_iv"])
     except InvalidTag as exc:
         raise WrongVaultKey("The server returned a vault key this password cannot open") from exc
 
@@ -177,6 +179,19 @@ class Unlocked:
         return "auth" not in self.proof
 
 
+class NotACode(PsamVaultError):
+    """What was typed is no recovery code of either version, so it is not sent anywhere."""
+
+
+@contextmanager
+def _damaged_is_wrong():
+    """A stored wrap that is not even hex opens as little as one for another secret."""
+    try:
+        yield
+    except (KeyError, TypeError, ValueError) as exc:
+        raise InvalidTag from exc
+
+
 def _account_salt(username: str) -> str:
     known = _prelogin(username)
     if known is None:
@@ -192,18 +207,24 @@ def unlock_with_code(username: str, code: str) -> Unlocked:
     if crypto_v2.is_v2_code(code):
         keys = crypto_v2.code_keys(code, _account_salt(username))
         found = api_client.recover_with_code(username, auth=keys.auth)
-        vek = crypto_v2.unwrap_vek(keys.wrap, found["encrypted_master"], found["iv"])
+        with _damaged_is_wrong():
+            vek = crypto_v2.unwrap_vek(keys.wrap, found["encrypted_master"], found["iv"])
         return Unlocked(username, vek, found["kdf_salt"], {"auth": keys.auth}, with_code=True)
+    if not crypto_v2.is_v1_code(code):
+        raise NotACode(
+            "That is not a whole recovery code",
+            hint="A code has 26 letters and digits, or 12 if you made it before psamvault 0.9",
+        )
     found = api_client.recover_with_code(username, recovery_code=code)
-    vek_hex = crypto.decrypt_master_with_code(
-        recovery_code=code,
-        encrypted_master=found["encrypted_master"],
-        iv=found["iv"],
-        salt=found["code_kdf_salt"],
-    )
-    return Unlocked(
-        username, bytes.fromhex(vek_hex), found["kdf_salt"], {"recovery_code": code}, with_code=True
-    )
+    with _damaged_is_wrong():
+        vek_hex = crypto.decrypt_master_with_code(
+            recovery_code=code,
+            encrypted_master=found["encrypted_master"],
+            iv=found["iv"],
+            salt=found["code_kdf_salt"],
+        )
+        vek = bytes.fromhex(vek_hex)
+    return Unlocked(username, vek, found["kdf_salt"], {"recovery_code": code}, with_code=True)
 
 
 def unlock_with_backup(username: str, passphrase: str, *, old: bool = False) -> Unlocked:
@@ -214,14 +235,16 @@ def unlock_with_backup(username: str, passphrase: str, *, old: bool = False) -> 
     """
     if old:
         found = api_client.begin_key_envelope_restore(username, passphrase=passphrase)
-        vek = crypto.unwrap_vek_with_passphrase(
-            passphrase, found["wrapped_vek"], found["iv"], found["kdf_salt"]
-        )
+        with _damaged_is_wrong():
+            vek = crypto.unwrap_vek_with_passphrase(
+                passphrase, found["wrapped_vek"], found["iv"], found["kdf_salt"]
+            )
         proof = {"passphrase": passphrase}
     else:
         keys = crypto_v2.backup_keys(passphrase, _account_salt(username))
         found = api_client.begin_key_envelope_restore(username, auth=keys.auth)
-        vek = crypto_v2.unwrap_vek(keys.wrap, found["wrapped_vek"], found["iv"])
+        with _damaged_is_wrong():
+            vek = crypto_v2.unwrap_vek(keys.wrap, found["wrapped_vek"], found["iv"])
         proof = {"auth": keys.auth}
     return Unlocked(username, vek, found["account_kdf_salt"], proof, found.get("slot_id"))
 

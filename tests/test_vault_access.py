@@ -2,9 +2,11 @@
 
 import httpx
 import pytest
+from cryptography.exceptions import InvalidTag
 
 import config
 import crypto
+import crypto_v2
 import session
 import vault_access
 from errors import SessionExpiredError
@@ -107,6 +109,15 @@ def test_a_server_cannot_talk_this_machine_back_into_the_old_login(server, answe
     assert [path for _, path, _ in server.requests] == ["/auth/prelogin"]
 
 
+def test_a_damaged_list_of_accounts_refuses_the_old_login(server):
+    server.add_user("psam", PASSWORD, version=1)
+    session.V2_ACCOUNTS_FILE.write_text("[half a fi")
+    with pytest.raises(vault_access.DowngradeRefused, match="old login"):
+        vault_access.sign_in("psam", PASSWORD)
+    session.remember_v2("other")
+    assert session.V2_ACCOUNTS_FILE.read_text() == "[half a fi"  # nothing written over what is left
+
+
 def test_accounts_are_remembered_per_server_without_their_names(server, monkeypatch):
     session.remember_v2("psam")
     assert session.has_used_v2("psam") and not session.has_used_v2("other")
@@ -137,6 +148,26 @@ def test_a_vault_key_the_password_cannot_open_is_reported(server):
     server.add_user("psam", PASSWORD, version=2)["encrypted_vek"] = "00" * 48
     with pytest.raises(vault_access.WrongVaultKey):
         vault_access.sign_in("psam", PASSWORD)
+
+
+@pytest.mark.parametrize("change", [
+    lambda code: code[:-1], lambda code: code + "A", lambda code: code[5:], lambda code: "", lambda code: "ABCD-EF01-234G",
+])
+def test_a_mistyped_code_is_not_sent(server, change):
+    """Sent as it is, a code with one character missing would be easy to complete."""
+    server.add_user("psam", PASSWORD, version=2)
+    with pytest.raises(vault_access.NotACode):
+        vault_access.unlock_with_code("psam", change(crypto_v2.generate_codes(1)[0]))
+    assert not server.requests
+
+
+@pytest.mark.parametrize("old", [False, True])
+def test_a_damaged_backup_does_not_open(server, old):
+    user = server.add_user("psam", PASSWORD, version=2)
+    slot = (server.add_old_slot if old else server.add_slot)(user, "a backup passphrase")
+    slot["wrapped_vek"] = "not hex"
+    with pytest.raises(InvalidTag):
+        vault_access.unlock_with_backup("psam", "a backup passphrase", old=old)
 
 
 def test_a_code_from_before_0_9_moves_the_account_and_retires_the_others(server):

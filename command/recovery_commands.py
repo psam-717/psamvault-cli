@@ -251,8 +251,8 @@ def recover():
                 err=True,
             )
             raise typer.Exit(code=1) # pylint: disable=raise-missing-from
-        except Exception as e:
-            typer.echo(f"\n Error: {e}", err=True)
+        except PsamVaultError as exc:
+            print_error(exc)
             raise typer.Exit(code=1)
 
     typer.echo(" Recovery code verified.\n")

@@ -9,6 +9,8 @@ from __future__ import annotations
 import base64
 import json
 
+from cryptography.exceptions import InvalidTag
+
 import crypto
 import crypto_v2
 from crypto_v2 import API_KEY, NOTE, VAULT  # noqa: F401  (the kinds callers name)
@@ -52,6 +54,14 @@ def open_row(session: dict, kind: str, row: dict, name: str | None = None) -> di
 
     Raises InvalidTag.
     """
+    try:
+        return _open(session, kind, row, name)
+    except (KeyError, TypeError, ValueError) as exc:
+        # Not hex, not JSON or a missing field: no more readable than a wrong key.
+        raise InvalidTag from exc
+
+
+def _open(session: dict, kind: str, row: dict, name: str | None) -> dict:
     vek = bytes.fromhex(session["vek"])
     if row.get("format_version", 1) == 1:
         data = _OLD_OPEN[kind](vek, encrypted_blob=row["encrypted_blob"], iv=row["iv"])
