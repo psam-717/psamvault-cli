@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 import crypto_v2
+import keychain
 import session
 from errors import SessionExpiredError
 from tests.conftest import TEST_VEK
@@ -141,6 +142,8 @@ def test_a_lost_request_changes_nothing(server, user, tmp_path, failure):
     server.fail["/auth/rotate-key"] = failure
     output = rotate(tmp_path, code=1)
     assert "YOUR RECOVERY CODES" not in output
+    # It may still finish later, so the message says how to find out.
+    assert "still has the old vault key" in output and "backup verify" in output
     assert session.load_session()["vek"] == TEST_VEK.hex()
     assert_vault_reads()
 
@@ -202,6 +205,77 @@ def test_a_request_still_on_its_way_is_refused_before_the_old_key_is_believed(
     after = paths[paths.index("/auth/rotate-key") + 1:]
     assert after[0] == "/auth/logout" and after.count("/auth/login") == 3
     assert pauses == [0, 5, 15]
+
+
+def test_the_renewed_session_is_the_one_that_is_ended(server, user, tmp_path, monkeypatch):
+    """The first try is refused as expired, the second one is lost."""
+    tries = []
+
+    def lost(_user, _body):
+        tries.append(set(user["tokens"]))
+        raise httpx.ReadTimeout("late")
+
+    real = server.handle
+
+    def expired_once(method, url, **kwargs):
+        if url.endswith("/auth/rotate-key") and not tries:
+            tries.append(None)
+            return httpx.Response(401, json={"detail": "expired"})
+        if url.endswith("/auth/logout"):
+            tries.append(kwargs["headers"]["Authorization"].removeprefix("Bearer "))
+        return real(method, url, **kwargs)
+
+    monkeypatch.setattr(server, "_rotate_key", lost)
+    monkeypatch.setattr(server, "handle", expired_once)
+    rotate(tmp_path, code=1)
+    _first, sent_with, ended = tries
+    assert ended in sent_with
+
+
+def test_a_session_renewed_while_reading_is_used_from_then_on(server, user):
+    user["tokens"].clear()
+    assert "can be re-encrypted" in run("rotate-key", "--dry-run")
+    paths = [path for _method, path, _body in server.requests]
+    assert paths.count("/auth/refresh") == 1
+
+
+@pytest.mark.parametrize("lost", [False, True])
+def test_a_session_that_cannot_be_stored_does_not_hide_the_codes(
+    server, user, tmp_path, monkeypatch, lost
+):
+    real = server._rotate_key
+
+    def swapped(user, body):
+        answer = real(user, body)
+        monkeypatch.setattr("session.save_session", _keychain_gone)
+        if lost:
+            raise httpx.ReadTimeout("late")
+        return answer
+
+    monkeypatch.setattr(server, "_rotate_key", swapped)
+    output = rotate(tmp_path, code=1)
+    assert "YOUR RECOVERY CODES" in output and "The vault key was replaced, but" in output
+    codes = [word for word in output.split() if crypto_v2.is_v2_code(word)]
+    new_vek = vault_access.sign_in("psam", PASSWORD).vek
+    assert vault_access.unlock_with_code("psam", codes[0]).vek == new_vek != TEST_VEK
+    kit = json.loads((tmp_path / "new-kit.json").read_text())
+    assert vault_access.unlock_with_kit(_parsed(kit), NEW_PASSPHRASE).vek == new_vek
+
+
+def _keychain_gone(**_values):
+    raise keychain.KeychainUnavailable("The OS keychain is locked")
+
+
+def test_an_answer_that_cannot_be_read_is_looked_up(server, user, tmp_path, monkeypatch):
+    real = server.handle
+
+    def garbled(method, url, **kwargs):
+        answer = real(method, url, **kwargs)
+        return httpx.Response(200, text="<html>") if url.endswith("/auth/rotate-key") else answer
+
+    monkeypatch.setattr(server, "handle", garbled)
+    assert "YOUR RECOVERY CODES" in rotate(tmp_path)
+    assert_vault_reads()
 
 
 def test_an_answer_that_cannot_be_looked_up_is_not_called_a_failure(

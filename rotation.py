@@ -22,6 +22,7 @@ import entries
 import vault_access
 from entries import API_KEY, NOTE, VAULT
 from errors import ApiError, NetworkError, NotFoundError, PsamVaultError, SessionExpiredError
+from session import load_session
 
 MAX_REQUEST_BYTES = 5_000_000
 # Seconds before each look at which key the server has, after its answer was lost.
@@ -62,15 +63,22 @@ class Prepared:
 class Rotated:
     slot_id: str | None
     revoked_slots: int | None
+    # False when this machine could not store the new session. The key was replaced all the same.
+    saved: bool
+
+
+def _tokens() -> tuple[str, str]:
+    """The newest tokens. A request may have renewed them, and the old refresh token is dead then."""
+    now = load_session()
+    return now["access_token"], now["refresh_token"]
 
 
 def read_vault(session: dict) -> list[Entry]:
     """Every entry, decrypted. Raises UnreadableEntries with the names of those that do not open."""
-    tokens = session["access_token"], session["refresh_token"]
     rows = {
-        VAULT: api_client.export_vault(*tokens),
-        API_KEY: api_client.export_api_keys(*tokens),
-        NOTE: api_client.export_notes(*tokens),
+        VAULT: api_client.export_vault(*_tokens()),
+        API_KEY: api_client.export_api_keys(*_tokens()),
+        NOTE: api_client.export_notes(*_tokens()),
     }
     found, unreadable = [], []
     for kind, (_list, name_field) in _LISTS.items():
@@ -133,13 +141,13 @@ def prepare(
     return Prepared(username, body, vek, codes, kit_fields)
 
 
-def swap(session: dict, prepared: Prepared, password: str) -> Rotated:
-    """Send the request and save the new session. An error means that nothing changed, unless it is
-    OutcomeUnknown."""
+def swap(prepared: Prepared, password: str) -> Rotated:
+    """Send the request and save the new session. An error means that the key was not replaced, or
+    says that this is not certain. Once it was replaced this returns, because the codes in
+    ``prepared`` are the only copy."""
+    tokens = _tokens()
     try:
-        result = api_client.rotate_vault_key(
-            session["access_token"], session["refresh_token"], prepared.body
-        )
+        result = api_client.rotate_vault_key(*tokens, prepared.body)
     except NotFoundError as exc:
         raise PsamVaultError(
             "This server cannot replace the vault key yet", hint="Nothing was changed"
@@ -147,38 +155,54 @@ def swap(session: dict, prepared: Prepared, password: str) -> Rotated:
     except ApiError as exc:
         if type(exc) not in (NetworkError, ApiError):
             raise  # the server said no
-        return _find_out(session, prepared, password, exc)
-    vault_access.SignIn(result, prepared.vek, prepared.body["auth_key"]).save()
-    return Rotated(result["slot_id"], result["revoked_slots"])
+        return _find_out(prepared, password, exc)
+    except ValueError as exc:  # an answer that is not JSON
+        return _find_out(prepared, password, exc)
+    saved = _save(vault_access.SignIn(result, prepared.vek, prepared.body["auth_key"]))
+    return Rotated(result.get("slot_id"), result.get("revoked_slots"), saved)
 
 
-def _find_out(session: dict, prepared: Prepared, password: str, lost: PsamVaultError) -> Rotated:
+def _save(new: vault_access.SignIn) -> bool:
+    """Store the session. Whatever goes wrong with that must not hide the codes."""
+    try:
+        new.save()
+        return True
+    except Exception:  # pylint: disable=broad-exception-caught
+        return False
+
+
+def _find_out(prepared: Prepared, password: str, lost: Exception) -> Rotated:
     """The answer was lost, which does not say whether the server did it. The key it holds does.
 
-    The server may still be busy with it, and hanging up does not stop that. So the old session is
-    ended first, which refuses a request that is still on its way, and the old key is believed only
-    when it is still there after a while.
+    The server may still be busy with it, and hanging up does not stop that. So the session that sent
+    it is ended first, which refuses a request that is still on its way, and the old key is believed
+    only when it is still there after a while.
     """
-    still_open: PsamVaultError | None = None
+    still_open: Exception | None = None
     try:
-        api_client.logout(session["access_token"], session["refresh_token"])
+        api_client.logout(*_tokens())
     except SessionExpiredError:
         pass  # the rotation ended it already, or it is over for good
-    except PsamVaultError as exc:
+    except Exception as exc:  # pylint: disable=broad-exception-caught  # the keychain's, too
         still_open = exc
     for pause in LOOK_AGAIN_AFTER:
         sleep(pause)
         try:
             now = vault_access.sign_in(prepared.username, password)
-        except PsamVaultError as exc:
+        except (PsamVaultError, ValueError) as exc:
             unknown = exc
             continue
         unknown = still_open
-        now.save()
+        saved = _save(now)
         if now.vek == prepared.vek:
-            return Rotated(_active_slot(now.result), None)
+            return Rotated(_active_slot(now.result), None, saved)
     if unknown is None:
-        raise lost
+        raise PsamVaultError(
+            "The connection was lost, and the server still has the old vault key",
+            hint="Run  psamvault rotate-key  again. If you stop here, run  psamvault backup verify  "
+            "later with the passphrase you just chose. If it matches, the key was replaced after "
+            "all: run  psamvault generate-codes  for new codes",
+        ) from lost
     raise OutcomeUnknown(
         "The connection was lost, so it is not known whether the vault key was replaced",
         hint="Run  psamvault login  when the server answers again, then  psamvault backup verify  "
@@ -192,5 +216,5 @@ def _active_slot(result: dict) -> str | None:
     try:
         slots = api_client.get_key_envelope_status(result["access_token"], result["refresh_token"])
         return next((slot["slot_id"] for slot in slots["slots"] if not slot["revoked"]), None)
-    except PsamVaultError:
+    except (PsamVaultError, KeyError, TypeError, ValueError):
         return None

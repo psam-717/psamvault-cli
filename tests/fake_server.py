@@ -44,6 +44,7 @@ class FakeServer:
         self.requests: list[tuple[str, str, dict]] = []
         self.fail: dict[str, httpx.Response | Exception] = {}
         self._serial = 0
+        self._refresh: dict[str, tuple[dict, str]] = {}  # each works once
 
     # ── arranging ─────────────────────────────────────────────────────────────
 
@@ -138,6 +139,7 @@ class FakeServer:
         self._serial += 1
         token = jwt(user["id"], self._serial)
         user["tokens"].add(token)
+        self._refresh[f"refresh-{self._serial}"] = (user, token)
         return {
             "access_token": token, "refresh_token": f"refresh-{self._serial}",
             "token_type": "bearer", "kdf_salt": user["salt"],
@@ -216,6 +218,13 @@ class FakeServer:
                     if slot["slot_id"] == body["slot_id"]:
                         return {"exists": True, "revoked": slot["revoked"], "kind": "passphrase"}
             return {"exists": False, "revoked": False}
+
+        if path == "/auth/refresh":
+            if body["refresh_token"] not in self._refresh:
+                raise _Refused(401, "Invalid refresh token")
+            user, old = self._refresh.pop(body["refresh_token"])
+            user["tokens"].discard(old)
+            return self._session(user)
 
         user = next((owner for owner in self.users.values() if token in owner["tokens"]), None)
         if user is None:

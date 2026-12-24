@@ -115,14 +115,19 @@ def _rotate(session: dict, vault: list[rotation.Entry], out: Optional[Path]) -> 
         typer.echo("\n  Error: that login password is not correct. Nothing was changed.\n", err=True)
         raise typer.Exit(code=1)  # pylint: disable=raise-missing-from
     with Spinner("Replacing the vault key"):
-        done = rotation.swap(session, prepared, password)
+        done = rotation.swap(prepared, password)
 
     # The codes first. They exist nowhere else, and everything after this can be done again.
     typer.echo(f"\n  ✓ Your vault key was replaced. {_counts(vault)} re-encrypted.")
     _display_codes(prepared.codes)
     typer.echo("  Each code can be used once. Write them down now, and destroy the old ones.\n")
     _clear_old_dashboard_sessions()
-    _save_kit(prepared, done, out)
+    _save_kit(prepared, done, session["kdf_salt"], out)
+    if not done.saved:
+        raise PsamVaultError(
+            "The vault key was replaced, but this machine could not store the new session",
+            hint="Run  psamvault login",
+        )
 
     if len(_read(load_session())) != len(vault):
         raise PsamVaultError(
@@ -133,11 +138,13 @@ def _rotate(session: dict, vault: list[rotation.Entry], out: Optional[Path]) -> 
     typer.echo("  → On your other machines, run  psamvault login.\n")
 
 
-def _save_kit(prepared: rotation.Prepared, done: rotation.Rotated, out: Optional[Path]) -> None:
+def _save_kit(
+    prepared: rotation.Prepared, done: rotation.Rotated, kdf_salt: str, out: Optional[Path]
+) -> None:
     kit = build_kit(
         account=prepared.username,
         slot_id=done.slot_id,
-        account_kdf_salt=load_session()["kdf_salt"],
+        account_kdf_salt=kdf_salt,
         **prepared.kit_fields,
     )
     try:
