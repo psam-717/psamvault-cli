@@ -182,3 +182,19 @@ def test_a_code_from_before_0_9_moves_the_account_and_retires_the_others(server)
     assert vault_access.sign_in("psam", "NewPassword1").vek == TEST_VEK
     assert "NewPassword1" not in server.everything_sent()
     assert _master("NewPassword1") not in server.everything_sent()
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("claim", ["missing", 1])
+def test_the_server_cannot_say_that_a_new_login_was_an_old_one(server, monkeypatch, version, claim):
+    server.add_user("psam", PASSWORD, version=version)
+    real = server._session
+
+    def lying(user):
+        answer = real(user)
+        answer.pop("auth_version")
+        return answer if claim == "missing" else answer | {"auth_version": claim}
+
+    monkeypatch.setattr(server, "_session", lying)
+    vault_access.sign_in("psam", PASSWORD).save()
+    assert session.load_session()["auth_version"] == "2"
