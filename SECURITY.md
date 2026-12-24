@@ -93,8 +93,9 @@ which the server checks. A stolen session token is not enough.
 An entry written by 0.9 or later is encrypted together with your account id, its kind and its id, and
 its name and login URL are sealed inside. If the server answers a request for `github.com` with the
 entry of another site, or moves one entry's contents into another, the entry does not decrypt and nothing is
-shown. An entry stored by an older version is not bound until you update it. The server can also
-still hide an entry or return an older version of the same entry, and the client cannot tell.
+shown. An entry stored by an older version is not bound until you update it, and a server that kept a
+copy of one can still answer with it in place of another. The server can also hide an entry or return an
+older version of the same one, and the client cannot tell.
 
 psamvault 0.5.5 to 0.8.0 also sent the notes on API keys in plaintext, beside the encrypted copy.
 Later versions do not. Versions before 0.9 sent a readable copy of each site's username. This one
