@@ -220,11 +220,14 @@ class FakeServer:
         user = next((owner for owner in self.users.values() if token in owner["tokens"]), None)
         if user is None:
             raise _Refused(401, "Could not validate credentials")
-        return self._signed_in(user, method, path, body)
+        return self._signed_in(user, method, path, body, token)
 
-    def _signed_in(self, user, method, path, body) -> dict | list:
+    def _signed_in(self, user, method, path, body, token) -> dict | list:
         if path == "/auth/me":
             return {"user_id": user["id"], "username": user["username"], "email": "a@example.com"}
+        if path == "/auth/logout":
+            user["tokens"].discard(token)
+            return {"detail": "ok"}
         if path == "/auth/upgrade":
             if user["version"] != 1:
                 raise _Refused(409, "This account is already upgraded")

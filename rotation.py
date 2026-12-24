@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from time import sleep
 
 from cryptography.exceptions import InvalidTag
 
@@ -20,9 +21,11 @@ import crypto_v2
 import entries
 import vault_access
 from entries import API_KEY, NOTE, VAULT
-from errors import ApiError, NetworkError, NotFoundError, PsamVaultError
+from errors import ApiError, NetworkError, NotFoundError, PsamVaultError, SessionExpiredError
 
 MAX_REQUEST_BYTES = 5_000_000
+# Seconds before each look at which key the server has, after its answer was lost.
+LOOK_AGAIN_AFTER = (0, 5, 15)
 
 # kind: (what the server calls the list, where a row keeps its name)
 _LISTS = {VAULT: ("vault", "site_name"), API_KEY: ("api_keys", "name"), NOTE: ("notes", "title")}
@@ -57,7 +60,7 @@ class Prepared:
 
 @dataclass
 class Rotated:
-    slot_id: str
+    slot_id: str | None
     revoked_slots: int | None
 
 
@@ -144,28 +147,50 @@ def swap(session: dict, prepared: Prepared, password: str) -> Rotated:
     except ApiError as exc:
         if type(exc) not in (NetworkError, ApiError):
             raise  # the server said no
-        return _find_out(prepared, password, exc)
-    vault_access.SignIn(result, prepared.vek).save()
+        return _find_out(session, prepared, password, exc)
+    vault_access.SignIn(result, prepared.vek, prepared.body["auth_key"]).save()
     return Rotated(result["slot_id"], result["revoked_slots"])
 
 
-def _find_out(prepared: Prepared, password: str, lost: PsamVaultError) -> Rotated:
-    """The answer was lost, which does not say whether the server did it. The key it holds does."""
+def _find_out(session: dict, prepared: Prepared, password: str, lost: PsamVaultError) -> Rotated:
+    """The answer was lost, which does not say whether the server did it. The key it holds does.
+
+    The server may still be busy with it, and hanging up does not stop that. So the old session is
+    ended first, which refuses a request that is still on its way, and the old key is believed only
+    when it is still there after a while.
+    """
+    still_open: PsamVaultError | None = None
     try:
-        now = vault_access.sign_in(prepared.username, password)
-        now.save()
-        if now.vek != prepared.vek:
-            raise lost
-        slots = api_client.get_key_envelope_status(
-            now.result["access_token"], now.result["refresh_token"]
-        )["slots"]
+        api_client.logout(session["access_token"], session["refresh_token"])
+    except SessionExpiredError:
+        pass  # the rotation ended it already, or it is over for good
     except PsamVaultError as exc:
-        if exc is lost:
-            raise
-        raise OutcomeUnknown(
-            "The connection was lost, so it is not known whether the vault key was replaced",
-            hint="Run  psamvault login  when the server answers again, then  psamvault backup verify  "
-            "with the passphrase you just chose. If it matches, the key was replaced: run  "
-            "psamvault generate-codes  for new codes. If not, nothing changed",
-        ) from exc
-    return Rotated(next(slot["slot_id"] for slot in slots if not slot["revoked"]), None)
+        still_open = exc
+    for pause in LOOK_AGAIN_AFTER:
+        sleep(pause)
+        try:
+            now = vault_access.sign_in(prepared.username, password)
+        except PsamVaultError as exc:
+            unknown = exc
+            continue
+        unknown = still_open
+        now.save()
+        if now.vek == prepared.vek:
+            return Rotated(_active_slot(now.result), None)
+    if unknown is None:
+        raise lost
+    raise OutcomeUnknown(
+        "The connection was lost, so it is not known whether the vault key was replaced",
+        hint="Run  psamvault login  when the server answers again, then  psamvault backup verify  "
+        "with the passphrase you just chose. If it matches, the key was replaced: run  "
+        "psamvault generate-codes  for new codes. If not, nothing changed",
+    ) from unknown
+
+
+def _active_slot(result: dict) -> str | None:
+    """The slot the rotation made. A kit works without its id, so not finding it stops nothing."""
+    try:
+        slots = api_client.get_key_envelope_status(result["access_token"], result["refresh_token"])
+        return next((slot["slot_id"] for slot in slots["slots"] if not slot["revoked"]), None)
+    except PsamVaultError:
+        return None

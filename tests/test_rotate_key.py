@@ -38,6 +38,14 @@ def user(server, tmp_path):
     return user
 
 
+@pytest.fixture(autouse=True)
+def pauses(monkeypatch):
+    """The waits between looks at the server, not spent."""
+    waited = []
+    monkeypatch.setattr("rotation.sleep", waited.append)
+    return waited
+
+
 def rotate(tmp_path, code=0, answers=ANSWERS):
     return run("rotate-key", "--out", str(tmp_path / "new-kit.json"), input=answers, code=code)
 
@@ -156,6 +164,44 @@ def test_a_lost_answer_is_looked_up(server, user, tmp_path, answer_lost):
     assert_vault_reads()
     kit = json.loads((tmp_path / "new-kit.json").read_text())
     assert kit["slot_id"] == user["slots"][-1]["slot_id"]
+
+
+def test_a_kit_is_written_when_only_the_slot_cannot_be_looked_up(server, user, tmp_path, answer_lost):
+    server.fail["/auth/key-envelope/status"] = httpx.Response(429, json={"detail": "slow down"})
+    assert "YOUR RECOVERY CODES" in rotate(tmp_path)
+    kit = json.loads((tmp_path / "new-kit.json").read_text())
+    new_vek = bytes.fromhex(session.load_session()["vek"])
+    assert vault_access.unlock_with_kit(_parsed(kit), NEW_PASSPHRASE).vek == new_vek
+
+
+def test_a_swap_that_finishes_after_the_connection_dropped_is_noticed(
+    server, user, tmp_path, monkeypatch
+):
+    real, pending = server._rotate_key, []
+
+    def slow(user, body):
+        pending.append(lambda: real(user, body))
+        raise httpx.ReadTimeout("late")
+
+    def finish(seconds):
+        if seconds and pending:
+            pending.pop()()
+
+    monkeypatch.setattr(server, "_rotate_key", slow)
+    monkeypatch.setattr("rotation.sleep", finish)
+    assert "YOUR RECOVERY CODES" in rotate(tmp_path)
+    assert_vault_reads()
+
+
+def test_a_request_still_on_its_way_is_refused_before_the_old_key_is_believed(
+    server, user, tmp_path, pauses
+):
+    server.fail["/auth/rotate-key"] = httpx.ReadTimeout("late")
+    rotate(tmp_path, code=1)
+    paths = [path for _method, path, _body in server.requests]
+    after = paths[paths.index("/auth/rotate-key") + 1:]
+    assert after[0] == "/auth/logout" and after.count("/auth/login") == 3
+    assert pauses == [0, 5, 15]
 
 
 def test_an_answer_that_cannot_be_looked_up_is_not_called_a_failure(
