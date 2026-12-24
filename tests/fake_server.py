@@ -44,6 +44,7 @@ class FakeServer:
         self.requests: list[tuple[str, str, dict]] = []
         self.fail: dict[str, httpx.Response | Exception] = {}
         self._serial = 0
+        self._refresh: dict[str, tuple[dict, str]] = {}  # each works once
 
     # ── arranging ─────────────────────────────────────────────────────────────
 
@@ -138,6 +139,7 @@ class FakeServer:
         self._serial += 1
         token = jwt(user["id"], self._serial)
         user["tokens"].add(token)
+        self._refresh[f"refresh-{self._serial}"] = (user, token)
         return {
             "access_token": token, "refresh_token": f"refresh-{self._serial}",
             "token_type": "bearer", "kdf_salt": user["salt"],
@@ -217,14 +219,24 @@ class FakeServer:
                         return {"exists": True, "revoked": slot["revoked"], "kind": "passphrase"}
             return {"exists": False, "revoked": False}
 
+        if path == "/auth/refresh":
+            if body["refresh_token"] not in self._refresh:
+                raise _Refused(401, "Invalid refresh token")
+            user, old = self._refresh.pop(body["refresh_token"])
+            user["tokens"].discard(old)
+            return self._session(user)
+
         user = next((owner for owner in self.users.values() if token in owner["tokens"]), None)
         if user is None:
             raise _Refused(401, "Could not validate credentials")
-        return self._signed_in(user, method, path, body)
+        return self._signed_in(user, method, path, body, token)
 
-    def _signed_in(self, user, method, path, body) -> dict | list:
+    def _signed_in(self, user, method, path, body, token) -> dict | list:
         if path == "/auth/me":
             return {"user_id": user["id"], "username": user["username"], "email": "a@example.com"}
+        if path == "/auth/logout":
+            user["tokens"].discard(token)
+            return {"detail": "ok"}
         if path == "/auth/upgrade":
             if user["version"] != 1:
                 raise _Refused(409, "This account is already upgraded")
@@ -235,6 +247,8 @@ class FakeServer:
                 vek_iv=body["vek_iv"], tokens=set(), codes=[],
             )
             return self._session(user)
+        if path == "/auth/rotate-key":
+            return self._rotate_key(user, body)
         if path == "/auth/recovery/remaining":
             return {"detail": "", "remaining_codes": sum(not code["used"] for code in user["codes"])}
         if path == "/auth/recovery/generate":
@@ -287,6 +301,41 @@ class FakeServer:
             del self.users[user["username"]]
             return {"detail": "deleted"}
         return self._entries(user, method, path, body)
+
+    def _rotate_key(self, user, body) -> dict:
+        self._confirm(user, body)
+        for kind, sent in (("vault", "vault"), ("apikeys", "api_keys"), ("notes", "notes")):
+            here = {row["id"]: row["iv"] for row in user[kind].values()}
+            if {entry["id"]: entry["old_iv"] for entry in body[sent]} != here:
+                raise _Refused(409, "The vault changed. Nothing was changed. Try again")
+        for kind, sent in (("vault", "vault"), ("apikeys", "api_keys"), ("notes", "notes")):
+            new = {entry["id"]: entry for entry in body[sent]}
+            for row in user[kind].values():
+                entry = new[row["id"]]
+                row.update(
+                    encrypted_blob=entry["encrypted_blob"], iv=entry["iv"], format_version=2
+                )
+        user["codes"] = [
+            {
+                "version": 2, "hash": code["code_hash"], "used": False, "kdf_salt": user["salt"],
+                "encrypted_master": code["encrypted_master"], "iv": code["iv"],
+            }
+            for code in body["recovery_codes"]
+        ]
+        retired = 0
+        for slot in user["slots"]:
+            retired += not slot["revoked"]
+            slot["revoked"] = True
+        slot = {
+            "slot_id": str(uuid.uuid4()), "version": 2, "revoked": False,
+            "hash": body["envelope"]["passphrase_hash"], "kdf_salt": user["salt"],
+            "wrapped_vek": body["envelope"]["wrapped_vek"], "iv": body["envelope"]["iv"],
+        }
+        user["slots"].append(slot)
+        user.update(
+            encrypted_vek=body["new_encrypted_vek"], vek_iv=body["new_vek_iv"], tokens=set()
+        )
+        return self._session(user) | {"slot_id": slot["slot_id"], "revoked_slots": retired}
 
     def _entries(self, user, method, path, body) -> dict | list:
         _, kind, *rest = path.split("/", 2)

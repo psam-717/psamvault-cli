@@ -223,3 +223,35 @@ def test_refresh_session_tokens_uses_the_supplied_token(monkeypatch):
 
     assert api_client.refresh_session_tokens("given") == ("a", "b")
     assert seen == ["given"]
+
+
+def test_a_vault_key_replaced_by_another_process_comes_with_its_tokens(monkeypatch):
+    from errors import SessionExpiredError
+
+    past = _make_jwt(time.time() - 60)
+    monkeypatch.setattr("session.load_session", _rotating_store([
+        dict(_session_with(past), vek="old"),
+        dict(_session_with(past), vek="new", refresh_token="ref-rotated"),
+    ]))
+
+    def _refresh(token):
+        if token == "ref":
+            raise SessionExpiredError("Refresh token is invalid or has expired")
+        return ("new_access", "new_refresh")
+
+    monkeypatch.setattr("api_client.refresh_access_token", _refresh)
+    monkeypatch.setattr("api_client.update_tokens", lambda a, r: None)
+
+    result = api_client.ensure_session()
+    assert (result["access_token"], result["vek"]) == ("new_access", "new")
+
+
+def test_a_new_session_writes_its_tokens_last(monkeypatch, tmp_path):
+    import session
+
+    written = []
+    monkeypatch.setattr(session, "_set_password", lambda key, _value: written.append(key))
+    monkeypatch.setattr(session, "SESSION_DIR", tmp_path)
+    monkeypatch.setattr(session, "SESSION_FILE", tmp_path / "session.json")
+    session.save_session("a", "r", "salt", "vek", "wrap", "iv", 2)
+    assert written[-2:] == ["session.access_token", "session.refresh_token"]

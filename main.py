@@ -26,6 +26,7 @@ from command.note_commands import note_add, note_get, note_list, note_delete, no
 from command.backup_commands import app as backup_app
 from command.policy_commands import app as policy_app
 from command.restore_command import restore
+from command.rotate_key_command import rotate_key
 
 from update_check import start_update_check, print_update_notice
 from changelog import check_and_show_upgrade_notice
@@ -49,6 +50,7 @@ app = typer.Typer(
         "  psamvault note       — secure notes (note-add, note-list, ...)\n"
         "  psamvault backup     — keep your vault recoverable (create, verify, status, rotate)\n"
         "  psamvault restore    — regain access on a new machine from a backup\n"
+        "  psamvault rotate-key — replace the vault key, so every old copy of it stops working\n"
         "  psamvault approve    — let an agent reveal ONE secret once (needs a real terminal)\n"
         "  psamvault policy     — where a secret may be sent, and which MCP tool may use it\n\n"
         "Or use the short forms directly — psamvault login, psamvault add, psamvault open, etc."
@@ -261,6 +263,7 @@ app.command("note-list")(note_list)
 app.command("note-delete")(note_delete)
 app.command("note-update")(note_update)
 app.command("restore")(restore)
+app.command("rotate-key")(rotate_key)
 app.command("approve")(approve_cmd)
 
 if __name__ == "__main__":

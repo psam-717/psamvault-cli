@@ -12,7 +12,7 @@ A secure command-line password vault for the terminal — **with a web dashboard
 
 Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext, or anything that opens your vault. See [What the server receives](../SECURITY.md#what-the-server-receives).
 
-Your entries live on the server, encrypted under a key that never changes — so losing a machine loses the **key**, not the data. That single sentence explains most of what is unusual about psamvault: what you back up, what you restore, and what the server is allowed to know.
+Your entries live on the server, encrypted under a key that stays the same until you replace it — so losing a machine loses the **key**, not the data. That single sentence explains most of what is unusual about psamvault: what you back up, what you restore, and what the server is allowed to know.
 
 ## The problem it solves
 
@@ -91,7 +91,7 @@ The full key chain, including where each piece of material lives, is documented 
 
 - **Not a defence against a compromised machine.** A backup protects against *losing* a machine, not against a *compromised* one. Code running as you can read the OS keychain, the session state, and anything the CLI prints.
 - **Not a security boundary around agents.** The reveal guardrail (see [The agent reveal guardrail](guides/agent-reveal-guardrail.md)) is a guardrail, not a boundary. An agent that already has your shell *and* your keychain can read the credential straight out of Windows Credential Manager, decrypt the vault itself, or install a pristine copy of the CLI.
-- **Not true key revocation.** `psamvault backup rotate` revokes the *server-side* copy, but the vault key itself never changes — so a kit file you already copied still holds key material that works. True revocation needs the key itself rotated and every entry re-encrypted, which is not implemented yet.
+- **Not undone by a new backup passphrase.** `psamvault backup rotate` leaves the vault key as it is, so a kit file someone already copied still holds a key that works. `psamvault rotate-key` replaces the key itself. Neither takes back what was read before.
 - **Not a data backup.** A kit file is not a data backup. If the server's data were lost, the kit would restore access to nothing — keep a [data dump](reference/commands.md#export-and-import) as well.
 - **Not a way to recover a deleted account.** If `psamvault uninstall` deleted your account, the entries are gone from the server; you rebuild from the export file with `psamvault import`. `psamvault restore` is for a lost or wiped *machine* while the account still exists. See [Backup and recovery](guides/backup-and-recovery.md#a-deleted-account-is-a-different-disaster).
 

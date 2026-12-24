@@ -646,7 +646,7 @@ Which one you want depends on what you stopped trusting:
 | You want another backup, or a kit on a second machine | `psamvault backup create` — adds a slot and revokes nothing |
 | The **passphrase** was exposed or is weak, or someone you shared it with no longer needs access | `psamvault backup rotate` — new passphrase, every other slot revoked, new kit |
 | **One** kit file leaked and you know which one | `psamvault backup revoke <slot-id>`, using the id from `psamvault backup status` |
-| The **kit file** itself leaked — whoever holds it holds your key | neither, which is the limitation below |
+| The **kit file** itself leaked, or a recovery code, or a machine with your session on it | `psamvault rotate-key` — a new vault key, so that copy opens nothing |
 
 `rotate` never asks for the old passphrase (your session already holds the vault key), so it is
 also how you replace a passphrase you have forgotten. It asks for your login password.
@@ -655,10 +655,8 @@ also how you replace a passphrase you have forgotten. It asks for your login pas
 |---|---|
 | `--out` | Where to write the new kit file (default: Desktop) |
 
-> **Known limitation:** rotation revokes the *server-side* copy, but the vault key itself never
-> changes — so a kit file you already copied still holds key material that works. Destroy the
-> copies you no longer trust. True revocation needs the key itself rotated and every entry
-> re-encrypted, which is not implemented yet.
+> `backup rotate` revokes the *server-side* copy and leaves the vault key as it is, so a kit file
+> someone already copied still holds a key that works. `psamvault rotate-key` replaces the key itself.
 
 **When to run it:** when the passphrase is weak or exposed, when someone you shared it with no longer needs access, or when you have forgotten it and still have a working machine.
 
@@ -677,6 +675,41 @@ psamvault backup revoke <slot-id>
 It asks for your login password first.
 
 **When to run it:** when one kit file leaked and you know which slot it came from.
+
+### psamvault rotate-key
+
+Replace the vault key and re-encrypt every entry with the new one, so that every old copy of the key
+stops working.
+
+```bash
+psamvault rotate-key --dry-run    # check that every entry can be re-encrypted, change nothing
+psamvault rotate-key
+```
+
+It asks for your login password and a **new** backup passphrase. Then, in one step on the server that
+happens completely or not at all:
+
+- every site, API key and note is stored under the new key
+- every old backup slot is revoked and one new slot is stored, with a new kit file for you
+- the old recovery codes are deleted and 8 new ones are printed once
+- every other machine is signed out. Run `psamvault login` there, with the same password
+
+If an entry cannot be decrypted, it stops before it asks anything and names the entry. If another machine
+changes the vault in the meantime, the server refuses and nothing changes. If the connection drops, the
+command asks the server which key it has and tells you.
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Read and decrypt everything, and change nothing |
+| `--out` | Where to write the new kit file (default: Desktop) |
+
+It prints recovery codes, so it is gated the same way `psamvault generate-codes` is. `--dry-run` is not.
+Your account has to be on the new encryption, which one `psamvault login` with 0.9 or later does.
+
+**When to run it:** when something that holds your key may be in the wrong hands: a kit file, a recovery
+code, or a machine you no longer control. Also once after moving to 0.9, if you think the server or
+its traffic was exposed before. What an old key could already read stays read, so change the passwords
+that matter too.
 
 ### psamvault restore
 
