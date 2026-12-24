@@ -18,7 +18,6 @@ from flask import Blueprint, jsonify, request
 import account_flows
 import api_client
 from api_key_names import parse_api_key_name
-from crypto import decrypt_api_key, decrypt_credentials, encrypt_api_key, encrypt_credentials
 from dashboard.cache import (
     BROWSER_COOKIE,
     CACHE,
@@ -34,6 +33,7 @@ from dashboard.cache import (
 )
 import reveal_gate
 import session as session_store
+from entries import API_KEY, VAULT, open_row, seal
 from errors import NotFoundError, RevealBlockedError
 
 bp = Blueprint("dashboard_api", __name__, url_prefix="/api")
@@ -117,40 +117,37 @@ def _nonempty_notes(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _row_has_notes(row: dict, vek: bytes | None, kind: str) -> bool:
-    """True when the decrypted notes are non-empty. The text is not returned.
+def _with_details(row: dict, session: dict, kind: str) -> dict:
+    """The row, with ``has_notes`` and for a site ``username`` read from the encrypted part.
 
-    A row already stripped for the browser keeps the flag it was stored with.
-    A ciphertext row is decrypted here so the list can carry the flag without
-    carrying the notes.
+    The notes themselves are not returned. A row already stripped for the browser keeps what it was
+    stored with, and a ciphertext row is decrypted here so the list never has to carry the blob.
     """
-    blob = row.get("encrypted_blob")
-    iv = row.get("iv")
-    if not blob or not iv:
-        return bool(row.get("has_notes"))
-    if vek is None:
-        return False
+    if not row.get("encrypted_blob") or not row.get("iv"):
+        return {**row, "username": row.get("username_hint")}
     try:
-        if kind == "entry":
-            plain = decrypt_credentials(vek, blob, iv)
-        else:
-            plain = decrypt_api_key(vek, blob, iv)
+        plain = open_row(session, kind, row)
     except Exception:
-        return False
-    return _nonempty_notes(plain.get("notes") or "")
-
-
-def _public_entry(row: dict, *, has_notes: bool = False) -> dict:
+        return {**row, "has_notes": False}
     return {
-        "site_name": row.get("site_name") or "",
-        "username_hint": row.get("username_hint") or "—",
-        "updated_at": (row.get("updated_at") or "")[:10],
-        "login_url": row.get("login_url") or "",
-        "has_notes": has_notes,
+        **row,
+        "has_notes": _nonempty_notes(plain.get("notes") or ""),
+        "username": plain.get("username"),
+        "login_url": plain.get("login_url"),
     }
 
 
-def _public_key(row: dict, *, has_notes: bool = False) -> dict:
+def _public_entry(row: dict) -> dict:
+    return {
+        "site_name": row.get("site_name") or "",
+        "username_hint": row.get("username") or "—",
+        "updated_at": (row.get("updated_at") or "")[:10],
+        "login_url": row.get("login_url") or "",
+        "has_notes": bool(row.get("has_notes")),
+    }
+
+
+def _public_key(row: dict) -> dict:
     parsed = parse_api_key_name(row.get("name") or "")
     return {
         "name": parsed["name"],
@@ -160,7 +157,7 @@ def _public_key(row: dict, *, has_notes: bool = False) -> dict:
         "key_name": parsed["key_name"],
         "source": parsed["source"],
         "stale": parsed["stale"],
-        "has_notes": has_notes,
+        "has_notes": bool(row.get("has_notes")),
     }
 
 
@@ -184,8 +181,8 @@ def _csrf_or_response():
     return auth, None
 
 
-def _tokens(auth: dict) -> tuple[str, str, bytes]:
-    return auth["access_token"], auth["refresh_token"], bytes.fromhex(auth["vek"])
+def _tokens(auth: dict) -> tuple[str, str]:
+    return auth["access_token"], auth["refresh_token"]
 
 
 def _body() -> dict:
@@ -269,14 +266,13 @@ def bootstrap():
         key_future = pool.submit(load_api_keys, refresh)
         raw_entries, entries_error = entry_future.result()
         raw_keys, keys_error = key_future.result()
-    vek = bytes.fromhex(auth["vek"]) if auth.get("vek") else None
     entries = (
-        [_public_entry(row, has_notes=_row_has_notes(row, vek, "entry")) for row in raw_entries]
+        [_public_entry(_with_details(row, auth, VAULT)) for row in raw_entries]
         if raw_entries is not None
         else None
     )
     api_keys = (
-        [_public_key(row, has_notes=_row_has_notes(row, vek, "api-key")) for row in raw_keys]
+        [_public_key(_with_details(row, auth, API_KEY)) for row in raw_keys]
         if raw_keys is not None
         else None
     )
@@ -394,10 +390,10 @@ def entry_detail(site_name: str):
     auth, failure = _auth_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_vault_entry(token, refresh, site_name)
-        plain = decrypt_credentials(vek, data["encrypted_blob"], data["iv"])
+        plain = open_row(auth, VAULT, data, site_name)
     except (NotFoundError, Exception, SystemExit) as exc:
         if type(exc).__name__ == "NotFoundError":
             return _error(str(exc) or "Entry not found", 404)
@@ -409,7 +405,7 @@ def entry_detail(site_name: str):
         {
             "site_name": data.get("site_name", site_name),
             "username": plain.get("username", ""),
-            "login_url": data.get("login_url") or "",
+            "login_url": plain.get("login_url") or "",
             "has_notes": _nonempty_notes(plain.get("notes") or ""),
         }
     )
@@ -420,10 +416,10 @@ def entry_reveal(site_name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_vault_entry(token, refresh, site_name)
-        plain = decrypt_credentials(vek, data["encrypted_blob"], data["iv"])
+        plain = open_row(auth, VAULT, data, site_name)
     except (NotFoundError, Exception, SystemExit) as exc:
         message, recovery = describe_failure(exc)
         if recovery:
@@ -444,10 +440,10 @@ def entry_notes(site_name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_vault_entry(token, refresh, site_name)
-        plain = decrypt_credentials(vek, data["encrypted_blob"], data["iv"])
+        plain = open_row(auth, VAULT, data, site_name)
     except (NotFoundError, Exception, SystemExit) as exc:
         message, recovery = describe_failure(exc)
         if recovery:
@@ -477,17 +473,17 @@ def entry_add():
     if error:
         return _error(error, 400)
 
-    token, refresh, vek = _tokens(auth)
-    blob, iv = encrypt_credentials(vek, username, password, notes)
+    token, refresh = _tokens(auth)
+    fields = {
+        "username": username, "password": password, "notes": notes, "login_url": login_url or None
+    }
     try:
         api_client.add_vault_entry(
             token,
             refresh,
             site_name,
-            blob,
-            iv,
-            username_hint=username,
             login_url=login_url or None,
+            **seal(auth, VAULT, site_name, fields),
         )
     except Exception as exc:
         return _from_exception(exc, "Failed to save")
@@ -495,11 +491,11 @@ def entry_add():
     row = _public_entry(
         {
             "site_name": site_name,
-            "username_hint": username,
+            "username": username,
             "login_url": login_url,
             "updated_at": "",
-        },
-        has_notes=_nonempty_notes(notes),
+            "has_notes": _nonempty_notes(notes),
+        }
     )
     current = list(CACHE.entries or [])
     current = [item for item in current if item.get("site_name") != site_name]
@@ -513,10 +509,10 @@ def entry_update(site_name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_vault_entry(token, refresh, site_name)
-        current = decrypt_credentials(vek, data["encrypted_blob"], data["iv"])
+        current = open_row(auth, VAULT, data, site_name)
     except (NotFoundError, Exception, SystemExit) as exc:
         return _masked(exc, "Entry not found")
 
@@ -533,7 +529,7 @@ def entry_update(site_name: str):
     if "login_url" in body and (body.get("login_url") or "").strip():
         login_url = body.get("login_url").strip()
     else:
-        login_url = data.get("login_url") or ""
+        login_url = current.get("login_url") or ""
 
     error = _validate_login_url(login_url)
     if password != current.get("password"):
@@ -541,16 +537,16 @@ def entry_update(site_name: str):
     if error:
         return _error(error, 400)
 
-    blob, iv = encrypt_credentials(vek, username, password, notes)
+    fields = {
+        "username": username, "password": password, "notes": notes, "login_url": login_url or None
+    }
     try:
         api_client.update_vault_entry(
             token,
             refresh,
             site_name,
-            blob,
-            iv,
-            username_hint=username,
             login_url=login_url or None,
+            **seal(auth, VAULT, site_name, fields, row=data),
         )
     except NotFoundError as exc:
         return _error(str(exc), 404)
@@ -560,11 +556,11 @@ def entry_update(site_name: str):
     row = _public_entry(
         {
             "site_name": site_name,
-            "username_hint": username or "—",
+            "username": username,
             "login_url": login_url,
             "updated_at": data.get("updated_at") or "",
-        },
-        has_notes=_nonempty_notes(notes),
+            "has_notes": _nonempty_notes(notes),
+        }
     )
     current_rows = [row if item.get("site_name") == site_name else item for item in (CACHE.entries or [])]
     if not any(item.get("site_name") == site_name for item in current_rows):
@@ -578,7 +574,7 @@ def entry_delete(site_name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, _vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         api_client.delete_vault_entry(token, refresh, site_name)
     except Exception as exc:
@@ -592,10 +588,10 @@ def api_key_detail(name: str):
     auth, failure = _auth_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_api_key_entry(token, refresh, name)
-        plain = decrypt_api_key(vek, data["encrypted_blob"], data["iv"])
+        plain = open_row(auth, API_KEY, data, name)
     except (NotFoundError, Exception, SystemExit) as exc:
         return _masked(exc, "API key not found")
     return jsonify(
@@ -612,10 +608,10 @@ def api_key_reveal(name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_api_key_entry(token, refresh, name)
-        plain = decrypt_api_key(vek, data["encrypted_blob"], data["iv"])
+        plain = open_row(auth, API_KEY, data, name)
     except (NotFoundError, Exception, SystemExit) as exc:
         return _masked(exc, "API key not found")
     blocked = _guard_reveal("ak-get", name)
@@ -633,10 +629,10 @@ def api_key_notes(name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_api_key_entry(token, refresh, name)
-        plain = decrypt_api_key(vek, data["encrypted_blob"], data["iv"])
+        plain = open_row(auth, API_KEY, data, name)
     except (NotFoundError, Exception, SystemExit) as exc:
         return _masked(exc, "API key not found")
     blocked = _guard_reveal("ak-get", name)
@@ -659,15 +655,21 @@ def api_key_add():
     error = _validate_site_name(name) or (None if api_key else "API key is required")
     if error:
         return _error(error, 400)
-    token, refresh, vek = _tokens(auth)
-    blob, iv = encrypt_api_key(vek, service, api_key, notes)
+    token, refresh = _tokens(auth)
+    fields = {"service": service, "api_key": api_key, "notes": notes}
     try:
-        api_client.add_api_key_entry(token, refresh, name, service, blob, iv)
+        api_client.add_api_key_entry(
+            token, refresh, name, service, **seal(auth, API_KEY, name, fields)
+        )
     except Exception as exc:
         return _from_exception(exc, "Failed to save")
     row = _public_key(
-        {"name": name, "service_hint": service or "—", "updated_at": ""},
-        has_notes=_nonempty_notes(notes),
+        {
+            "name": name,
+            "service_hint": service or "—",
+            "updated_at": "",
+            "has_notes": _nonempty_notes(notes),
+        }
     )
     rows = [item for item in (CACHE.api_keys or []) if item.get("name") != name]
     rows.append(row)
@@ -680,10 +682,10 @@ def api_key_update(name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         data = api_client.get_api_key_entry(token, refresh, name)
-        current = decrypt_api_key(vek, data["encrypted_blob"], data["iv"])
+        current = open_row(auth, API_KEY, data, name)
     except (NotFoundError, Exception, SystemExit) as exc:
         return _masked(exc, "API key not found")
     body = _body()
@@ -693,9 +695,11 @@ def api_key_update(name: str):
         notes = body.get("notes") or ""
     else:
         notes = current.get("notes", "")
-    blob, iv = encrypt_api_key(vek, service, api_key, notes)
+    fields = {"service": service, "api_key": api_key, "notes": notes}
     try:
-        api_client.update_api_key_entry(token, refresh, name, service, blob, iv)
+        api_client.update_api_key_entry(
+            token, refresh, name, service, **seal(auth, API_KEY, name, fields, row=data)
+        )
     except Exception as exc:
         return _from_exception(exc, "Failed to save")
     row = _public_key(
@@ -703,8 +707,8 @@ def api_key_update(name: str):
             "name": name,
             "service_hint": service or "—",
             "updated_at": data.get("updated_at") or "",
-        },
-        has_notes=_nonempty_notes(notes),
+            "has_notes": _nonempty_notes(notes),
+        }
     )
     rows = [row if item.get("name") == name else item for item in (CACHE.api_keys or [])]
     remember_api_keys(rows)
@@ -716,7 +720,7 @@ def api_key_delete(name: str):
     auth, failure = _csrf_or_response()
     if failure is not None:
         return failure
-    token, refresh, _vek = _tokens(auth)
+    token, refresh = _tokens(auth)
     try:
         api_client.delete_api_key_entry(token, refresh, name)
     except Exception as exc:

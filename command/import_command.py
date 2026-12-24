@@ -7,13 +7,8 @@ from typing import Optional
 import typer
 
 import api_client
-from crypto import (
-    decrypt_api_key,
-    encrypt_credentials,
-    encrypt_api_key,
-    encrypt_note,
-    export_decrypt,
-)
+from crypto import export_decrypt
+from entries import API_KEY, NOTE, VAULT, seal
 from session import load_session, is_logged_in
 from spinner import Spinner
 
@@ -162,7 +157,6 @@ def import_backup(
         raise typer.Exit(code=1)
 
     session = load_session()
-    vek = bytes.fromhex(session["vek"])
 
     # ── Step 1: Find the backup file ─────────────────────────────────────
     backup_path: Optional[Path] = None
@@ -219,20 +213,21 @@ def import_backup(
         with Spinner("Importing site credentials"):
             for cred in credentials:
                 try:
-                    encrypted_blob, iv = encrypt_credentials(
-                        vek,
-                        username=cred["username"],
-                        password=cred["password"],
-                        notes=cred.get("notes", ""),
+                    sealed = seal(
+                        session, VAULT, cred["site_name"],
+                        {
+                            "username": cred["username"],
+                            "password": cred["password"],
+                            "notes": cred.get("notes", ""),
+                            "login_url": cred.get("login_url"),
+                        },
                     )
 
                     api_client.add_vault_entry(
                         access_token=session["access_token"],
                         refresh_token=session["refresh_token"],
                         site_name=cred["site_name"],
-                        encrypted_blob=encrypted_blob,
-                        iv=iv,
-                        username_hint=cred["username"],
+                        **sealed,
                         login_url=cred.get("login_url"),
                     )
                     imported_creds += 1
@@ -243,7 +238,6 @@ def import_backup(
 
             # Reload session in case tokens rotated
             session = load_session()
-            vek = bytes.fromhex(session["vek"])
 
     # ── Step 4: Import API keys ──────────────────────────────────────────
     imported_keys = 0
@@ -253,11 +247,13 @@ def import_backup(
         with Spinner("Importing API keys"):
             for ak in api_keys:
                 try:
-                    encrypted_blob, iv = encrypt_api_key(
-                        vek,
-                        service=ak["service"],
-                        api_key=ak["api_key"],
-                        notes=ak.get("notes", ""),
+                    sealed = seal(
+                        session, API_KEY, ak["name"],
+                        {
+                            "service": ak["service"],
+                            "api_key": ak["api_key"],
+                            "notes": ak.get("notes", ""),
+                        },
                     )
 
                     api_client.add_api_key_entry(
@@ -265,8 +261,7 @@ def import_backup(
                         refresh_token=session["refresh_token"],
                         name=ak["name"],
                         service_hint=ak["service"],
-                        encrypted_blob=encrypted_blob,
-                        iv=iv,
+                        **sealed,
                     )
                     imported_keys += 1
                 except typer.Exit:
@@ -282,10 +277,9 @@ def import_backup(
         with Spinner("Importing secure notes"):
             for note in notes:
                 try:
-                    encrypted_blob, iv = encrypt_note(
-                        vek,
-                        content=note["content"],
-                        category=note.get("category", ""),
+                    sealed = seal(
+                        session, NOTE, note["title"],
+                        {"content": note["content"], "category": note.get("category") or ""},
                     )
 
                     api_client.add_note_entry(
@@ -293,8 +287,7 @@ def import_backup(
                         refresh_token=session["refresh_token"],
                         title=note["title"],
                         category=note.get("category"),
-                        encrypted_blob=encrypted_blob,
-                        iv=iv,
+                        **sealed,
                     )
                     imported_notes += 1
                 except typer.Exit:

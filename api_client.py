@@ -8,6 +8,7 @@ import typer
 from errors import (  # noqa: F401  (ApiError re-exported for back-compat: dashboard + old tests)
     ApiError,
     ConflictError,
+    ForbiddenError,
     NetworkError,
     NotFoundError,
     PsamVaultError,
@@ -100,6 +101,10 @@ def _handle_error(response: httpx.Response) -> None:
             hint="Run  psamvault list  to refresh your session, then try again",
         )
 
+    if response.status_code == 403:
+        # The login the server asked for again. A 401 would refresh the token and send it twice.
+        raise ForbiddenError(str(response.json().get("detail", "The server refused this")))
+
     if response.status_code == 404:
         detail = response.json().get("detail", "Entry not found.")
         raise NotFoundError(str(detail))
@@ -186,14 +191,20 @@ def ensure_session() -> dict:
     
 
 # Auth endpoints
-def signup(username: str, email: str, login_password: str, kdf_salt: str, encrypted_vek: str, vek_iv: str) -> dict:
-    """POST /auth/signup"""
+def _drop_none(**fields) -> dict:
+    return {name: value for name, value in fields.items() if value is not None}
+
+
+def signup(
+    username: str, email: str, *, auth_key: str, kdf_salt: str, encrypted_vek: str, vek_iv: str
+) -> dict:
+    """POST /auth/signup — create an account on encryption v2."""
     response = _post(
         f"{_base_url()}/auth/signup",
         json={
             "username": username,
             "email": email,
-            "login_password": login_password,
+            "auth_key": auth_key,
             "kdf_salt": kdf_salt,
             "encrypted_vek": encrypted_vek,
             "vek_iv": vek_iv,
@@ -203,14 +214,39 @@ def signup(username: str, email: str, login_password: str, kdf_salt: str, encryp
     return response.json()
 
 
-def login(username: str, login_password: str) -> dict:
-    """POST /auth/login — returns access_token, refresh_token, kdf_salt."""
+def prelogin(username: str) -> dict:
+    """POST /auth/prelogin — kdf_salt and auth_version, needed to derive what a login sends."""
+    response = _post(f"{_base_url()}/auth/prelogin", json={"username": username})
+    _handle_error(response)
+    return response.json()
+
+
+def login(username: str, *, auth_key: str | None = None, login_password: str | None = None) -> dict:
+    """POST /auth/login — tokens, kdf_salt and the wrapped vault key.
+
+    ``login_password`` is the version 1 value. Only vault_access.sign_in may send it.
+    """
     response = _post(
         f"{_base_url()}/auth/login",
+        json=_drop_none(username=username, auth_key=auth_key, login_password=login_password),
+    )
+    _handle_error(response)
+    return response.json()
+
+
+def upgrade_account(
+    access_token: str, *, login_password: str, auth_key: str, encrypted_vek: str, vek_iv: str
+) -> dict:
+    """POST /auth/upgrade — move the account to encryption v2. Answers like a login."""
+    response = _post(
+        f"{_base_url()}/auth/upgrade",
+        headers=_auth_headers(access_token),
         json={
-            "username": username,
-            "login_password": login_password
-        }
+            "login_password": login_password,
+            "auth_key": auth_key,
+            "encrypted_vek": encrypted_vek,
+            "vek_iv": vek_iv,
+        },
     )
     _handle_error(response)
     return response.json()
@@ -294,14 +330,20 @@ def me(access_token: str) -> dict:
     
     
 # Vault endpoints
+def _binding(entry_id: str | None, format_version: int) -> dict:
+    """The id a version 2 blob was encrypted for. Nothing for version 1, as before 0.9."""
+    return {} if format_version == 1 else {"id": entry_id, "format_version": format_version}
+
+
 def add_vault_entry(
     access_token: str,
     refresh_token: str,
     site_name: str,
     encrypted_blob: str,
     iv: str,
-    username_hint: str | None,
     login_url: str | None = None,
+    id: str | None = None,  # pylint: disable=redefined-builtin
+    format_version: int = 1,
 ) -> dict:
     """POST /vault - store a new encrypted entry"""
     def _call(token: str) -> dict:
@@ -312,8 +354,8 @@ def add_vault_entry(
                 "site_name": site_name,
                 "encrypted_blob": encrypted_blob,
                 "iv": iv,
-                "username_hint": username_hint,
                 "login_url": login_url,
+                **_binding(id, format_version),
             },
         )
         if response.status_code == 401:
@@ -376,8 +418,9 @@ def update_vault_entry(
     site_name: str,
     encrypted_blob: str,
     iv: str,
-    username_hint: str | None,
     login_url: str | None = None,
+    id: str | None = None,  # pylint: disable=redefined-builtin
+    format_version: int = 1,
 ) -> dict:
     """PUT /vault/{site_name} — update an existing encrypted entry"""
     def _call(token: str) -> dict:
@@ -387,8 +430,8 @@ def update_vault_entry(
             json={
                 "encrypted_blob": encrypted_blob,
                 "iv": iv,
-                "username_hint": username_hint,
                 "login_url": login_url,
+                **_binding(id, format_version),
             }
         )
         if response.status_code == 401:
@@ -452,13 +495,13 @@ def delete_vault_entry(
 def generate_recovery_codes_api(
     access_token: str,
     codes: list[dict],
-    
+    auth_key: str | None = None,
 ) -> dict:
     """POST /auth/recovery/generate — store a fresh set of recovery codes."""
     response = _post(
         f"{_base_url()}/auth/recovery/generate",
         headers=_auth_headers(access_token),
-        json={"codes": codes}
+        json=_drop_none(codes=codes, auth_key=auth_key)
     )
     _handle_error(response)
     return response.json()
@@ -474,17 +517,16 @@ def get_remaining_codes(access_token: str) -> dict:
     return response.json()
 
 
-def recover_with_code(username: str, recovery_code: str) -> dict:
+def recover_with_code(
+    username: str, *, auth: str | None = None, recovery_code: str | None = None
+) -> dict:
     """
     POST /auth/recovery/recover — step 1 of recovery flow.
-    Returns encrypted_master, iv, kdf_salt.
+    Returns encrypted_master (the wrapped vault key), iv, kdf_salt.
     """
     response = _post(
         f"{_base_url()}/auth/recovery/recover",
-        json={
-            "username": username,
-            "recovery_code": recovery_code
-        }
+        json=_drop_none(username=username, auth=auth, recovery_code=recovery_code),
     )
     _handle_error(response)
     return response.json()
@@ -492,30 +534,30 @@ def recover_with_code(username: str, recovery_code: str) -> dict:
 
 def reset_password_api(
     username: str,
-    recovery_code: str,
-    new_login_password: str,
+    *,
+    new_auth_key: str,
     new_encrypted_vek: str,
     new_vek_iv: str,
+    auth: str | None = None,
+    recovery_code: str | None = None,
 ) -> dict:
     """
     POST /auth/recovery/reset-password — step 2 of recovery flow.
-    Sets the new login password and updates the encrypted VEK.
-    Only the used code is consumed — remaining codes stay valid.
-    Returns remaining_codes count.
+    Sets the new login and the vault key wrapped with it. Returns remaining_codes count.
     """
     response = _post(
         f"{_base_url()}/auth/recovery/reset-password",
-        json={
-            "username": username,
-            "recovery_code": recovery_code,
-            "new_login_password": new_login_password,
-            "new_encrypted_vek": new_encrypted_vek,
-            "new_vek_iv": new_vek_iv,
-        }
+        json=_drop_none(
+            username=username,
+            auth=auth,
+            recovery_code=recovery_code,
+            new_auth_key=new_auth_key,
+            new_encrypted_vek=new_encrypted_vek,
+            new_vek_iv=new_vek_iv,
+        ),
     )
     _handle_error(response)
     return response.json()
-
 
 
 def add_api_key_entry(
@@ -525,6 +567,8 @@ def add_api_key_entry(
     service_hint: str,
     encrypted_blob: str,
     iv: str,
+    id: str | None = None,  # pylint: disable=redefined-builtin
+    format_version: int = 1,
 ) -> dict:
     """POST /apikeys - store a new encrypted API key entry.
 
@@ -537,6 +581,7 @@ def add_api_key_entry(
             "service_hint": service_hint,
             "encrypted_blob": encrypted_blob,
             "iv": iv,
+            **_binding(id, format_version),
         }
         response = _post(
             f"{_base_url()}/apikeys",
@@ -621,6 +666,8 @@ def update_api_key_entry(
     service_hint: str,
     encrypted_blob: str,
     iv: str,
+    id: str | None = None,  # pylint: disable=redefined-builtin
+    format_version: int = 1,
 ) -> dict:
     """PUT /apikeys/{name} — update an existing API key entry. A note goes in the blob."""
     def _call(token: str) -> dict:
@@ -628,6 +675,7 @@ def update_api_key_entry(
             "service_hint": service_hint,
             "encrypted_blob": encrypted_blob,
             "iv": iv,
+            **_binding(id, format_version),
         }
         response = _put(
             api_key_item_url(name),
@@ -677,6 +725,8 @@ def add_note_entry(
     category: str | None,
     encrypted_blob: str,
     iv: str,
+    id: str | None = None,  # pylint: disable=redefined-builtin
+    format_version: int = 1,
 ) -> dict:
     """POST /notes - store a new encrypted note entry."""
     def _call(token: str) -> dict:
@@ -684,6 +734,7 @@ def add_note_entry(
             "title": title,
             "encrypted_blob": encrypted_blob,
             "iv": iv,
+            **_binding(id, format_version),
         }
         if category is not None:
             body["category"] = category
@@ -754,10 +805,12 @@ def update_note_entry(
     encrypted_blob: str | None = None,
     iv: str | None = None,
     new_title: str | None = None,
+    id: str | None = None,  # pylint: disable=redefined-builtin
+    format_version: int = 1,
 ) -> dict:
     """PUT /notes/{title} — update an existing note entry."""
     def _call(token: str) -> dict:
-        body: dict[str, str] = {}
+        body: dict[str, str] = _binding(id, format_version)
         if category is not None:
             body["category"] = category
         if encrypted_blob is not None:
@@ -872,9 +925,9 @@ def export_api_keys(
 
 # ── Backup slots (vault key envelope) ──────────────────────────────────────────
 #
-# The wrapped VEK never travels in cleartext: the client wraps it with a backup
-# passphrase and sends only the wrapped bytes + an Argon2 hash of the passphrase.
-# `begin`/`restore` are the public half (a machine with no key material is not
+# The VEK never travels in cleartext: the client wraps it with a key made from the backup
+# passphrase and sends the wrapped bytes and an Argon2 hash. A version 2 restore proves the
+# passphrase with a value derived from it. `begin`/`restore` are the public half (a machine with no key material is not
 # logged in) and are rate-limited server-side.
 
 
@@ -884,7 +937,8 @@ def create_key_envelope(
     passphrase_hash: str,
     wrapped_vek: str,
     iv: str,
-    kdf_salt: str,
+    kdf_salt: str | None = None,
+    auth_key: str | None = None,
     kind: str = "passphrase",
 ) -> dict:
     """POST /auth/key-envelope/create — store a backup slot."""
@@ -892,13 +946,14 @@ def create_key_envelope(
         response = _post(
             f"{_base_url()}/auth/key-envelope/create",
             headers=_auth_headers(token),
-            json={
-                "kind": kind,
-                "passphrase_hash": passphrase_hash,
-                "wrapped_vek": wrapped_vek,
-                "iv": iv,
-                "kdf_salt": kdf_salt,
-            },
+            json=_drop_none(
+                kind=kind,
+                passphrase_hash=passphrase_hash,
+                wrapped_vek=wrapped_vek,
+                iv=iv,
+                kdf_salt=kdf_salt,
+                auth_key=auth_key,
+            ),
         )
         if response.status_code == 401:
             return None
@@ -935,20 +990,22 @@ def rotate_key_envelope(
     passphrase_hash: str,
     wrapped_vek: str,
     iv: str,
-    kdf_salt: str,
+    kdf_salt: str | None = None,
+    auth_key: str | None = None,
 ) -> dict:
     """POST /auth/key-envelope/rotate — store a new slot, revoke the others."""
     def _call(token: str) -> dict:
         response = _post(
             f"{_base_url()}/auth/key-envelope/rotate",
             headers=_auth_headers(token),
-            json={
-                "kind": "passphrase",
-                "passphrase_hash": passphrase_hash,
-                "wrapped_vek": wrapped_vek,
-                "iv": iv,
-                "kdf_salt": kdf_salt,
-            },
+            json=_drop_none(
+                kind="passphrase",
+                passphrase_hash=passphrase_hash,
+                wrapped_vek=wrapped_vek,
+                iv=iv,
+                kdf_salt=kdf_salt,
+                auth_key=auth_key,
+            ),
         )
         if response.status_code == 401:
             return None
@@ -961,13 +1018,15 @@ def rotate_key_envelope(
     return result
 
 
-def revoke_key_envelope(access_token: str, refresh_token: str, slot_id: str) -> dict:
+def revoke_key_envelope(
+    access_token: str, refresh_token: str, slot_id: str, auth_key: str | None = None
+) -> dict:
     """POST /auth/key-envelope/revoke — retire a single backup slot."""
     def _call(token: str) -> dict:
         response = _post(
             f"{_base_url()}/auth/key-envelope/revoke",
             headers=_auth_headers(token),
-            json={"slot_id": slot_id},
+            json=_drop_none(slot_id=slot_id, auth_key=auth_key),
         )
         if response.status_code == 401:
             return None
@@ -980,11 +1039,13 @@ def revoke_key_envelope(access_token: str, refresh_token: str, slot_id: str) -> 
     return result
 
 
-def begin_key_envelope_restore(username: str, passphrase: str) -> dict:
-    """POST /auth/key-envelope/begin — verify the passphrase, receive the wrapped VEK."""
+def begin_key_envelope_restore(
+    username: str, *, auth: str | None = None, passphrase: str | None = None
+) -> dict:
+    """POST /auth/key-envelope/begin — prove the passphrase, receive the wrapped VEK."""
     response = _post(
         f"{_base_url()}/auth/key-envelope/begin",
-        json={"username": username, "passphrase": passphrase},
+        json=_drop_none(username=username, auth=auth, passphrase=passphrase),
     )
     _handle_error(response)
     return response.json()
@@ -992,23 +1053,27 @@ def begin_key_envelope_restore(username: str, passphrase: str) -> dict:
 
 def restore_vault_key(
     username: str,
-    passphrase: str,
-    new_login_password: str,
+    *,
+    new_auth_key: str,
     new_encrypted_vek: str,
     new_vek_iv: str,
+    auth: str | None = None,
+    passphrase: str | None = None,
     slot_id: str | None = None,
 ) -> dict:
     """POST /auth/key-envelope/restore — hand back the VEK wrapped under the new login key."""
-    body: dict[str, str] = {
-        "username": username,
-        "passphrase": passphrase,
-        "new_login_password": new_login_password,
-        "new_encrypted_vek": new_encrypted_vek,
-        "new_vek_iv": new_vek_iv,
-    }
-    if slot_id is not None:
-        body["slot_id"] = slot_id
-    response = _post(f"{_base_url()}/auth/key-envelope/restore", json=body)
+    response = _post(
+        f"{_base_url()}/auth/key-envelope/restore",
+        json=_drop_none(
+            username=username,
+            auth=auth,
+            passphrase=passphrase,
+            new_auth_key=new_auth_key,
+            new_encrypted_vek=new_encrypted_vek,
+            new_vek_iv=new_vek_iv,
+            slot_id=slot_id,
+        ),
+    )
     _handle_error(response)
     return response.json()
 
@@ -1026,13 +1091,21 @@ def validate_key_envelope_slot(slot_id: str) -> dict:
 def delete_account(
     access_token: str,
     refresh_token: str,
+    auth_key: str | None = None,
 ) -> dict:
-    """DELETE /auth/account — permanently delete the user's account and all data."""
+    """Permanently delete the user's account and all data.
+
+    An account on encryption v2 has to prove the login again with ``auth_key``.
+    """
     def _call(token: str) -> dict:
-        response = _delete(
-            f"{_base_url()}/auth/account",
-            headers=_auth_headers(token),
-        )
+        if auth_key is None:
+            response = _delete(f"{_base_url()}/auth/account", headers=_auth_headers(token))
+        else:
+            response = _post(
+                f"{_base_url()}/auth/account/delete",
+                headers=_auth_headers(token),
+                json={"auth_key": auth_key},
+            )
         if response.status_code == 401:
             return None
         _handle_error(response)

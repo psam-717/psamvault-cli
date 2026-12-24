@@ -23,9 +23,11 @@ import config
 import dashboard.cache as dash_cache
 import reveal_gate
 import session
-from crypto import derive_key, derive_master_password, encrypt_vek, wrap_vek_with_passphrase
+from crypto import derive_key, derive_master_password, encrypt_vek
+from crypto_v2 import is_v2_code
 from main import app
 from tests.conftest import TEST_VEK
+from tests.fake_server import FakeServer
 from tests.test_dashboard import (
     _DASHBOARD_ORIGIN,
     _bootstrap,
@@ -33,14 +35,19 @@ from tests.test_dashboard import (
     _csrf,
     _exchange,
 )
-from tests.test_restore import NEW_PASSWORD, PASSPHRASE, _invoke, _mock_the_restore_network
+from tests.test_restore import ANSWERS, NEW_PASSWORD, OLD_PASSWORD, PASSPHRASE, _invoke
 
 runner = CliRunner()
-BASE = "https://test.example.com"
 
 LOGIN_PASSWORD = "Password1"
 SALT = "ab" * 32
 CODE_RE = re.compile(r"[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
+# The dashboard helper replaces some of these with its own answers. A test that restores needs the
+# real ones back, on top of the server in memory.
+_REAL_CALLS = {
+    name: getattr(api_client, name)
+    for name in ("export_vault", "get_vault_entry", "list_vault_entries", "me")
+}
 
 
 def _login_session(password: str = LOGIN_PASSWORD) -> dict:
@@ -316,7 +323,7 @@ def test_strict_mode_refuses_an_uncertain_caller_before_the_api(monkeypatch, tmp
         ["--from-kit", "kit.json"],
     ],
 )
-def test_agent_restore_is_refused_before_it_starts(monkeypatch, httpx_mock, argv, tmp_path):
+def test_agent_restore_is_refused_before_it_starts(monkeypatch, server, argv, tmp_path):
     """The kit file is never opened: the refusal happens before that read.
 
     Passing a kit path that does not exist is the point. A gate that ran after
@@ -332,12 +339,12 @@ def test_agent_restore_is_refused_before_it_starts(monkeypatch, httpx_mock, argv
         return "should-not-be-read"
 
     monkeypatch.setattr("command.restore_command.secret_prompt", prompt)
-    result, _save = _invoke(argv, input=f"psam\n{PASSPHRASE}\n{NEW_PASSWORD}\n{NEW_PASSWORD}\ny\n")
+    result = _invoke(argv, input=f"psam\n{PASSPHRASE}\n{NEW_PASSWORD}\n{NEW_PASSWORD}\ny\n")
 
     assert result.exit_code == 1
     assert "blocked" in result.output
     assert prompts == []
-    assert httpx_mock.get_requests() == []
+    assert server.requests == []
     assert "Username" not in result.output
     assert "psamvault vault restore" not in result.output
     assert "could not read" not in result.output
@@ -367,7 +374,14 @@ def test_backup_restore_alias_refuses_an_agent_before_prompts(monkeypatch):
     assert _last_row()["decision"] == "deny"
 
 
-def test_human_restore_shows_codes_and_the_gate_runs_first(monkeypatch, httpx_mock):
+@pytest.fixture
+def restorable(server):
+    user = server.add_user("psam", OLD_PASSWORD, version=2)
+    server.add_slot(user, PASSPHRASE)
+    return server
+
+
+def test_human_restore_shows_codes_and_the_gate_runs_first(monkeypatch, restorable):
     _as_human(monkeypatch)
     events: list[str] = []
     _watch_gate(monkeypatch, events)
@@ -381,28 +395,16 @@ def test_human_restore_shows_codes_and_the_gate_runs_first(monkeypatch, httpx_mo
         return real_prompt(text, **kwargs)
 
     monkeypatch.setattr("command.restore_command.secret_prompt", prompting)
-    _mock_the_restore_network(httpx_mock)
-    httpx_mock.add_response(
-        method="POST",
-        url=f"{BASE}/auth/recovery/generate",
-        json={"detail": "ok", "remaining_codes": 8},
-        status_code=200,
-    )
-
-    result, _save = _invoke(
-        [],
-        input=f"psam\n{PASSPHRASE}\n{NEW_PASSWORD}\n{NEW_PASSWORD}\ny\n",
-    )
+    result = _invoke([], input=f"psam\n{ANSWERS}y\n")
 
     assert result.exit_code == 0, result.output
     assert events[0] == "gate"
     assert "prompt" in events
     assert events.index("prompt") > 0
-    codes = _codes_in(result.output)
+    codes = [word for word in result.output.split() if is_v2_code(word)]
     assert len(codes) == 8
     assert "YOUR RECOVERY CODES" in result.output
-    generate = [r for r in httpx_mock.get_requests() if r.url.path.endswith("/recovery/generate")]
-    assert len(generate) == 1
+    assert len(restorable.bodies("/recovery/generate")) == 1
     row = _last_row()
     assert row["decision"] == "allow"
     assert row["command"] == "restore-codes"
@@ -412,20 +414,16 @@ def test_human_restore_shows_codes_and_the_gate_runs_first(monkeypatch, httpx_mo
     assert codes[0] not in str(row)
 
 
-def test_restore_no_codes_is_not_gated_for_an_agent(monkeypatch, httpx_mock):
+def test_restore_no_codes_is_not_gated_for_an_agent(monkeypatch, restorable):
     """``--no-codes`` never shows codes, so an agent may restore without a reveal."""
     _as_agent(monkeypatch)
-    _mock_the_restore_network(httpx_mock)
-    result, _save = _invoke(
-        ["--no-codes"],
-        input=f"psam\n{PASSPHRASE}\n{NEW_PASSWORD}\n{NEW_PASSWORD}\n",
-    )
+    result = _invoke(["--no-codes"], input=f"psam\n{ANSWERS}")
 
     assert result.exit_code == 0, result.output
     assert "blocked" not in result.output
     assert "YOUR RECOVERY CODES" not in result.output
-    assert httpx_mock.get_requests(), "the restore itself still runs"
-    assert not [r for r in httpx_mock.get_requests() if "recovery" in r.url.path]
+    assert restorable.bodies("/key-envelope/restore"), "the restore itself still runs"
+    assert not [path for _, path, _ in restorable.requests if "recovery" in path]
     assert all(row["command"] != "restore-codes" for row in audit.read())
 
 
@@ -582,41 +580,16 @@ def test_dashboard_human_restore_with_codes_gates_before_the_restore(
     _watch_gate(monkeypatch, events)
     raw, body = _dashboard(monkeypatch, tmp_path, fake_keychain, human=True)
 
-    wrapped, iv, slot_salt = wrap_vek_with_passphrase(PASSPHRASE, TEST_VEK)
+    server = FakeServer()
+    server.add_slot(server.add_user("psam", OLD_PASSWORD, version=2), PASSPHRASE)
 
-    def begin(_username, _passphrase):
-        events.append("begin")
-        return {
-            "wrapped_vek": wrapped,
-            "iv": iv,
-            "kdf_salt": slot_salt,
-            "slot_id": "slot-1",
-            "account_kdf_salt": SALT,
-        }
+    def request(method, url, **kwargs):
+        events.append(url.rsplit("/", 1)[1])
+        return server.handle(method, url, **kwargs)
 
-    def store(access_token, codes):
-        events.append("api")
-        assert access_token
-        assert len(codes) == 8
-        return {"ok": True}
-
-    def login(_username, _master):
-        master = derive_master_password(NEW_PASSWORD)
-        key = derive_key(master, SALT)
-        encrypted, vek_iv = encrypt_vek(bytes(key), TEST_VEK)
-        return {
-            "access_token": "access-from-login",
-            "refresh_token": "refresh-from-login",
-            "kdf_salt": SALT,
-            "encrypted_vek": encrypted,
-            "vek_iv": vek_iv,
-            "has_recovery_codes": False,
-        }
-
-    monkeypatch.setattr(api_client, "begin_key_envelope_restore", begin)
-    monkeypatch.setattr(api_client, "restore_vault_key", lambda **_kwargs: {"ok": True})
-    monkeypatch.setattr(api_client, "login", login)
-    monkeypatch.setattr(api_client, "generate_recovery_codes_api", store)
+    for name, function in _REAL_CALLS.items():
+        monkeypatch.setattr(api_client, name, function)
+    monkeypatch.setattr(api_client, "_request", request)
 
     restored = raw.post(
         "/api/auth/restore",
@@ -633,10 +606,10 @@ def test_dashboard_human_restore_with_codes_gates_before_the_restore(
     assert restored.status_code == 200, restored.data
     codes = restored.get_json()["recovery_codes"]
     assert len(codes) == 8
-    assert all(CODE_RE.fullmatch(code) for code in codes)
+    assert all(is_v2_code(code) for code in codes)
     assert events[0] == "gate"
-    assert events.index("begin") > 0
-    assert events.index("api") > events.index("begin")
+    assert events.index("prelogin") > 0
+    assert events.index("generate") > events.index("restore")
     assert PASSPHRASE not in restored.get_data(as_text=True)
     row = _last_row()
     assert row["decision"] == "allow"

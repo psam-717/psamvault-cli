@@ -16,20 +16,16 @@ from typing import Optional
 import typer
 
 import api_client
-from crypto import (
-    BACKUP_PASSPHRASE_MIN_LENGTH,
-    build_kit,
-    hash_passphrase,
-    kit_to_json,
-    parse_kit,
-    unwrap_vek_with_passphrase,
-    wrap_vek_with_passphrase,
-)
+from cryptography.exceptions import InvalidTag
+
+from crypto import BACKUP_PASSPHRASE_MIN_LENGTH, build_kit, kit_to_json, parse_kit
+from entries import on_v2
 from errors import PsamVaultError, SessionExpiredError
 from error_ui import print_error
 from secret_prompt import secret_prompt
 from session import is_logged_in, load_session
 from spinner import Spinner
+import vault_access
 
 app = typer.Typer(
     name="backup",
@@ -68,6 +64,21 @@ def _require_session() -> dict:
         typer.echo("\n  You are not logged in. Run 'psamvault login' first.\n", err=True)
         raise typer.Exit(code=1)
     return api_client.ensure_session()
+
+
+def _login_again(session: dict) -> Optional[str]:
+    """Ask for the login password before a change to the backups. None on encryption v1.
+
+    The server asks for it too, so a stolen session cannot add a way into the account.
+    """
+    if not on_v2(session):
+        return None
+    try:
+        _vek, auth_key = vault_access.confirm_password(session, secret_prompt("  Login password"))
+    except InvalidTag:
+        typer.echo("\n  Error: that login password is not correct. Nothing was changed.\n", err=True)
+        raise typer.Exit(code=1)  # pylint: disable=raise-missing-from
+    return auth_key
 
 
 def _account_name(session: dict) -> str:
@@ -152,9 +163,10 @@ def backup_create(
     vek = bytes.fromhex(session["vek"])
 
     typer.echo("\n  Create a vault backup\n")
+    auth_key = None if no_upload else _login_again(session)
     passphrase = _prompt_passphrase()
 
-    wrapped, iv, salt = wrap_vek_with_passphrase(passphrase, vek)
+    slot, kit_fields = vault_access.make_backup(session, vek, passphrase)
 
     slot_id: Optional[str] = None
     if no_upload:
@@ -165,10 +177,8 @@ def backup_create(
                 result = api_client.create_key_envelope(
                     access_token=session["access_token"],
                     refresh_token=session["refresh_token"],
-                    passphrase_hash=hash_passphrase(passphrase),
-                    wrapped_vek=wrapped,
-                    iv=iv,
-                    kdf_salt=salt,
+                    auth_key=auth_key,
+                    **slot,
                 )
             except SessionExpiredError as exc:
                 print_error(exc)
@@ -181,11 +191,9 @@ def backup_create(
     account = _account_name(load_session())
     kit = build_kit(
         account=account,
-        wrapped_vek=wrapped,
-        iv=iv,
-        salt=salt,
         slot_id=slot_id,
         account_kdf_salt=load_session()["kdf_salt"],
+        **kit_fields,
     )
     path = _write_kit(kit, out)
 
@@ -225,13 +233,9 @@ def backup_verify(
 
         passphrase = secret_prompt("  Backup passphrase for this kit")
         try:
-            recovered = unwrap_vek_with_passphrase(
-                passphrase,
-                parsed["wrapped_vek"],
-                parsed["iv"],
-                parsed["kdf"]["salt"],
-                iterations=parsed["kdf"].get("iterations", 600_000),
-            )
+            recovered = vault_access.unlock_with_kit(
+                {"account_kdf_salt": None, **parsed}, passphrase
+            ).vek
         except Exception:  # noqa: BLE001 - InvalidTag and friends all mean "wrong passphrase"
             typer.echo(
                 "\n  ✗ That passphrase does not open this kit."
@@ -246,27 +250,27 @@ def backup_verify(
         account = _account_name(session)
         try:
             with Spinner("Checking the server-side slot"):
-                result = api_client.begin_key_envelope_restore(account, passphrase)
+                unlocked = vault_access.unlock_with_backup(
+                    account, passphrase, old=not on_v2(session)
+                )
         except SessionExpiredError:
             typer.echo(
                 "\n  ✗ That passphrase does not match any stored backup slot."
                 "\n  → Use  psamvault backup status  to see your slots, or create one with"
-                "  psamvault backup create\n",
+                "  psamvault backup create"
+                "\n  → A backup made before psamvault 0.9 is not checked. Replace it with"
+                "  psamvault backup rotate\n",
                 err=True,
             )
+            raise typer.Exit(code=1)  # pylint: disable=raise-missing-from
+        except InvalidTag:
+            typer.echo("\n  ✗ The stored slot did not unwrap with that passphrase.\n", err=True)
             raise typer.Exit(code=1)  # pylint: disable=raise-missing-from
         except PsamVaultError as exc:
             print_error(exc)
             raise typer.Exit(code=1)
-
-        try:
-            recovered = unwrap_vek_with_passphrase(
-                passphrase, result["wrapped_vek"], result["iv"], result["kdf_salt"]
-            )
-        except Exception:  # noqa: BLE001
-            typer.echo("\n  ✗ The stored slot did not unwrap with that passphrase.\n", err=True)
-            raise typer.Exit(code=1)
-        slot_label = result["slot_id"]
+        recovered = unlocked.vek
+        slot_label = unlocked.slot_id
 
     if not hmac.compare_digest(recovered, vek):
         typer.echo(
@@ -319,11 +323,18 @@ def backup_status():
             created = (slot.get("created_at") or "")[:19].replace("T", " ")
             verified = (slot.get("last_verified_at") or "never")[:19].replace("T", " ")
             state = "revoked" if slot.get("revoked") else "active"
+            if slot.get("needs_rotation"):
+                state = "active, made before 0.9"
             typer.echo(
                 f"  {slot['slot_id'][:8]:<10} {slot.get('kind', '?'):<12} "
                 f"{created:<22} {verified:<22} {state}"
             )
         typer.echo("")
+        if any(slot.get("needs_rotation") for slot in slots):
+            typer.echo(
+                "  ⚠  Restoring from a backup made before 0.9 sends its passphrase to the server."
+                "\n  → Run  psamvault backup rotate  and choose a new passphrase.\n"
+            )
 
     active = status.get("active_slots", 0)
     codes_line = "unknown" if codes is None else str(codes)
@@ -356,18 +367,17 @@ def backup_rotate(
         typer.echo("  Cancelled.\n")
         raise typer.Exit()
 
+    auth_key = _login_again(session)
     passphrase = _prompt_passphrase()
-    wrapped, iv, salt = wrap_vek_with_passphrase(passphrase, vek)
+    slot, kit_fields = vault_access.make_backup(session, vek, passphrase)
 
     with Spinner("Rotating backup slot"):
         try:
             result = api_client.rotate_key_envelope(
                 access_token=session["access_token"],
                 refresh_token=session["refresh_token"],
-                passphrase_hash=hash_passphrase(passphrase),
-                wrapped_vek=wrapped,
-                iv=iv,
-                kdf_salt=salt,
+                auth_key=auth_key,
+                **slot,
             )
         except PsamVaultError as exc:
             print_error(exc)
@@ -375,11 +385,9 @@ def backup_rotate(
 
     kit = build_kit(
         account=_account_name(load_session()),
-        wrapped_vek=wrapped,
-        iv=iv,
-        salt=salt,
         slot_id=result["slot_id"],
         account_kdf_salt=load_session()["kdf_salt"],
+        **kit_fields,
     )
     path = _write_kit(kit, out)
 
@@ -396,6 +404,7 @@ def backup_revoke(
 ):
     """Revoke a single backup slot (e.g. a kit file that leaked)."""
     session = _require_session()
+    auth_key = _login_again(session)
 
     with Spinner("Revoking backup slot"):
         try:
@@ -403,6 +412,7 @@ def backup_revoke(
                 access_token=session["access_token"],
                 refresh_token=session["refresh_token"],
                 slot_id=slot_id,
+                auth_key=auth_key,
             )
         except PsamVaultError as exc:
             print_error(exc)

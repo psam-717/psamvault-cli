@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,9 @@ _SESSION_KEYS = [
     "session.encrypted_vek",
     "session.vek_iv",
 ]
+
+# Kept apart from the keys above, because a session saved by psamvault 0.8 has none and is still good.
+_VERSION_KEY = "session.auth_version"
 
 # Session file lives at ~/.psamvault/session.json on the user's machine.
 # After the keyring migration it holds only an empty presence marker {}.
@@ -44,6 +48,7 @@ def save_session(
     vek: str,
     encrypted_vek: str,
     vek_iv: str,
+    auth_version: int = 1,
 ) -> None:
     """
     Persist the session to the OS keychain after a successful login.
@@ -60,6 +65,7 @@ def save_session(
         vek:           Hex-encoded 32-byte Vault Encryption Key (decrypted locally).
         encrypted_vek: Hex-encoded server copy of the VEK (encrypted with login key).
         vek_iv:        Hex-encoded IV used when encrypting the VEK.
+        auth_version:  2 once the account uses encryption v2. psamvault-mcp reads it too.
     """
     SESSION_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
 
@@ -70,6 +76,7 @@ def save_session(
         "session.vek": vek,
         "session.encrypted_vek": encrypted_vek,
         "session.vek_iv": vek_iv,
+        _VERSION_KEY: str(auth_version),
     }
     for key, value in values.items():
         _set_password(key, value)
@@ -130,6 +137,7 @@ def load_session() -> dict:
             )
             raise typer.Exit(code=1)
         session[field] = value
+    session["auth_version"] = _get_password(_VERSION_KEY) or "1"
     return session
 
 
@@ -165,7 +173,7 @@ def clear_session() -> None:
     Pending approval tokens go with it: an approval that outlived the session it
     was minted for would be a standing reveal.
     """
-    for key in _SESSION_KEYS:
+    for key in (*_SESSION_KEYS, _VERSION_KEY):
         try:
             _delete_password(key)
         except keyring.errors.PasswordDeleteError:
@@ -178,6 +186,46 @@ def clear_session() -> None:
 def is_logged_in() -> bool:
     """Check whether a session file exists without raising an error"""
     return SESSION_FILE.exists()
+
+
+# ── Accounts that use encryption v2 ───────────────────────────────────────────
+#
+# Remembered on this machine, so a server cannot talk it back into the old login. Only a hash of
+# the server and the username is kept.
+
+V2_ACCOUNTS_FILE = SESSION_DIR / "v2_accounts.json"
+
+
+def _account_mark(username: str) -> str:
+    server = os.getenv("PSAMVAULT_API_URL", "").rstrip("/").lower()
+    return hashlib.sha256(f"{server}|{username}".encode("utf-8")).hexdigest()
+
+
+def _v2_marks() -> list[str]:
+    try:
+        marks = json.loads(V2_ACCOUNTS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [str(mark) for mark in marks] if isinstance(marks, list) else []
+
+
+def has_used_v2(username: str) -> bool:
+    return _account_mark(username) in _v2_marks()
+
+
+def remember_v2(username: str) -> None:
+    marks, mark = _v2_marks(), _account_mark(username)
+    if mark in marks:
+        return
+    SESSION_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    V2_ACCOUNTS_FILE.write_text(json.dumps([*marks, mark]), encoding="utf-8")
+
+
+def forget_v2(username: str) -> None:
+    """After the account itself is deleted."""
+    marks = [mark for mark in _v2_marks() if mark != _account_mark(username)]
+    if V2_ACCOUNTS_FILE.exists():
+        V2_ACCOUNTS_FILE.write_text(json.dumps(marks), encoding="utf-8")
 
 
 # ── Token expiry (proactive refresh) ─────────────────────────────────────────

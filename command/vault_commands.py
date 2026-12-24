@@ -14,7 +14,7 @@ import reveal_gate
 from api_key_names import parse_api_key_name, prepare_list_items
 from api_key_view import print_api_key_groups, rows_with_notes
 from command.api_key_commands import _search_api_keys
-from crypto import decrypt_credentials, encrypt_credentials
+from entries import NOTE, VAULT, open_row, seal
 from error_ui import exit_error, print_error
 from errors import ConflictError, NotFoundError, PsamVaultError, RevealBlockedError
 from secret_prompt import secret_prompt
@@ -71,15 +71,24 @@ def _validate_site_name(site: str) -> None:
         raise typer.Exit(code=1)
     
     
-def _get_session_and_key() -> tuple[dict, bytes]:
+UNREADABLE = "(could not decrypt)"
+
+
+def _site_rows(session: dict) -> list[dict]:
+    """Every site entry for a listing, with the username read from the encrypted part.
+
+    The server used to keep a readable copy of the username. This does not ask for it.
     """
-    Load the session and return the Vault Encryption Key.
-    The VEK is stored directly in the session after being decrypted at login —
-    no key derivation needed here.
-    """
-    session = api_client.ensure_session()
-    key = bytes.fromhex(session["vek"])
-    return session, key
+    rows = []
+    for entry in api_client.export_vault(session["access_token"], session["refresh_token"]):
+        try:
+            username = open_row(session, VAULT, entry).get("username") or "-"
+        except InvalidTag:
+            username = UNREADABLE
+        rows.append({
+            "site_name": entry["site_name"], "username": username, "updated_at": entry["updated_at"]
+        })
+    return rows
 
 
 @app.command()
@@ -117,13 +126,11 @@ def add(
         password = secret_prompt(f"Password for {site}")
 
     typer.echo("")
-    session, key = _get_session_and_key()
+    session = api_client.ensure_session()
 
-    encrypted_blob, iv = encrypt_credentials(
-        key,
-        username=user,
-        password=password,
-        notes=notes or ""
+    sealed = seal(
+        session, VAULT, site,
+        {"username": user, "password": password, "notes": notes or "", "login_url": login_url},
     )
 
     with Spinner(f"Saving credentials for {site}"):
@@ -132,10 +139,8 @@ def add(
                 access_token=session["access_token"],
                 refresh_token=session["refresh_token"],
                 site_name=site,
-                encrypted_blob=encrypted_blob,
-                iv=iv,
-                username_hint=user,
                 login_url=login_url,
+                **sealed,
             )
         except ConflictError:
             typer.echo(
@@ -173,7 +178,7 @@ def get(
     """
     _validate_site_name(site)
     
-    session, key = _get_session_and_key()
+    session = api_client.ensure_session()
     
     with Spinner(f"Fetching credentials for {site}"):
         try:
@@ -195,11 +200,7 @@ def get(
 
     
     try:
-        credentials = decrypt_credentials(
-            key,
-            encrypted_blob=data["encrypted_blob"],
-            iv=data["iv"]
-        )
+        credentials = open_row(session, VAULT, data, site)
     except InvalidTag:
         typer.echo(
             "Error: Decryption failed. Your master password may be incorrect",
@@ -236,7 +237,7 @@ def get(
     if credentials.get("notes"):
         typer.echo(f"  Notes:     {credentials['notes']}")
 
-    login_url = data.get("login_url")
+    login_url = credentials.get("login_url")
     if login_url:
         link = f"\033]8;;{login_url}\033\\{login_url}\033]8;;\033\\"
         typer.echo(f"  Login URL: {link}")
@@ -249,7 +250,7 @@ def site_list():
     """
     List all site credential entries in your vault.
 
-    Shows site names and username hints only — does not decrypt any entries.
+    Shows site names and usernames. No password or note is shown.
     Use  psamvault get <site>  to retrieve the full credentials for a site.
 
     \b
@@ -260,37 +261,31 @@ def site_list():
     session = api_client.ensure_session()
 
     with Spinner("Fetching your vault"):
-        data = api_client.list_vault_entries(
-            access_token=session["access_token"],
-            refresh_token=session["refresh_token"]
-        )
-
-    entries = data["entries"]
-    total = data["total"]
+        entries = _site_rows(session)
+    total = len(entries)
 
     if total == 0:
         typer.echo("Your vault is empty. Use psamvault add to store credentials\n")
         return
 
-    typer.echo(f"\n  {'SITE':<35} {'USERNAME HINT':<30} {'UPDATED'}")
+    typer.echo(f"\n  {'SITE':<35} {'USERNAME':<30} {'UPDATED'}")
     typer.echo(f"  {'-'*35} {'-'*30} {'-'*20}")
 
     for entry in entries:
         updated = entry["updated_at"][:10]
-        hint = entry["username_hint"] or "-"
-        typer.echo(f" {entry['site_name']:<35} {hint:<30} {updated}")
+        typer.echo(f" {entry['site_name']:<35} {entry['username']:<30} {updated}")
 
     typer.echo(f"\n {total} entr{'y' if total == 1 else 'ies'} in your vault.\n")
 
 
-def _search_credentials(vek: bytes, entries: list[dict], query: str) -> list[dict]:
+def _search_credentials(session: dict, entries: list[dict], query: str) -> list[dict]:
     """Bulk-fetch, decrypt, and filter site credentials by a search query.
 
     Searches site_name, decrypted username, and decrypted notes (case-insensitive).
     Does NOT search the password field. Skips entries that fail to decrypt.
 
     Args:
-        vek:      32-byte Vault Encryption Key.
+        session:  The signed-in session, with the vault key.
         entries:  List of vault entry dicts (from export_vault()).
         query:    Search query string.
 
@@ -302,11 +297,7 @@ def _search_credentials(vek: bytes, entries: list[dict], query: str) -> list[dic
 
     for entry in entries:
         try:
-            decrypted = decrypt_credentials(
-                vek,
-                encrypted_blob=entry["encrypted_blob"],
-                iv=entry["iv"],
-            )
+            decrypted = open_row(session, VAULT, entry)
         except InvalidTag:
             continue
 
@@ -324,27 +315,26 @@ def _search_credentials(vek: bytes, entries: list[dict], query: str) -> list[dic
                 "username": username,
                 "password": decrypted.get("password") or "",
                 "notes": notes,
-                "login_url": entry.get("login_url", ""),
+                "login_url": decrypted.get("login_url") or "",
             })
 
     return results
 
 
-def _search_notes(vek: bytes, entries: list[dict], query: str) -> list[dict]:
+def _search_notes(session: dict, entries: list[dict], query: str) -> list[dict]:
     """Bulk-fetch, decrypt, and filter secure notes by a search query.
 
     Searches title, decrypted content, and category (case-insensitive).
     Skips entries that fail to decrypt.
 
     Args:
-        vek:      32-byte Vault Encryption Key.
+        session:  The signed-in session, with the vault key.
         entries:  List of note entry dicts (from export_notes()).
         query:    Search query string.
 
     Returns:
         List of dicts with keys: title, content, category.
     """
-    from crypto import decrypt_note
     from cryptography.exceptions import InvalidTag
 
     query_lower = query.lower()
@@ -352,11 +342,7 @@ def _search_notes(vek: bytes, entries: list[dict], query: str) -> list[dict]:
 
     for entry in entries:
         try:
-            decrypted = decrypt_note(
-                vek,
-                encrypted_blob=entry["encrypted_blob"],
-                iv=entry["iv"],
-            )
+            decrypted = open_row(session, NOTE, entry)
         except (InvalidTag, ValueError):
             continue
 
@@ -396,10 +382,7 @@ def list_entries():
     session = api_client.ensure_session()
 
     with Spinner("Fetching your vault"):
-        site_data = api_client.list_vault_entries(
-            access_token=session["access_token"],
-            refresh_token=session["refresh_token"]
-        )
+        site_entries = _site_rows(session)
 
     # Reload session — the first call may have rotated the tokens, revoking
     # the old refresh token. Using stale tokens for the next call would fail.
@@ -420,9 +403,8 @@ def list_entries():
             refresh_token=session["refresh_token"]
         )
 
-    site_entries = site_data["entries"]
-    site_total = site_data["total"]
-    ak_entries = rows_with_notes(bytes.fromhex(session["vek"]), exported_keys)
+    site_total = len(site_entries)
+    ak_entries = rows_with_notes(session, exported_keys)
     note_entries = note_data["entries"]
     note_total = note_data["total"]
 
@@ -433,12 +415,11 @@ def list_entries():
     if site_total == 0:
         typer.echo("  No site credentials stored. Use  psamvault add  to store one.")
     else:
-        typer.echo(f"  {'SITE':<35} {'USERNAME HINT':<30} {'UPDATED'}")
+        typer.echo(f"  {'SITE':<35} {'USERNAME':<30} {'UPDATED'}")
         typer.echo(f"  {'-'*35} {'-'*30} {'-'*20}")
         for entry in site_entries:
             updated = entry["updated_at"][:10]
-            hint = entry["username_hint"] or "-"
-            typer.echo(f"  {entry['site_name']:<35} {hint:<30} {updated}")
+            typer.echo(f"  {entry['site_name']:<35} {entry['username']:<30} {updated}")
         typer.echo(f"\n  {site_total} site entr{'y' if site_total == 1 else 'ies'}.")
 
     # ── API keys ──────────────────────────────────────────────────────────────
@@ -499,7 +480,7 @@ def update(
         typer.echo("Error: --login-url must start with http:// or https://", err=True)
         raise typer.Exit(code=1)
 
-    session, key = _get_session_and_key()
+    session = api_client.ensure_session()
 
     with Spinner(f"Fetching current entry for {site}"):
         try:
@@ -523,11 +504,7 @@ def update(
     session = load_session()
 
     try:
-        current = decrypt_credentials(
-            key,
-            encrypted_blob=current_data["encrypted_blob"],
-            iv=current_data["iv"]
-        )
+        current = open_row(session, VAULT, current_data, site)
     except InvalidTag:
         typer.echo(
             "Error: Decryption failed. Your master password may be incorrect",
@@ -541,11 +518,15 @@ def update(
     updated_notes = notes if notes is not None else current.get("notes", "")
 
     # Re-encrypt with a fresh iv
-    encrypted_blob, iv = encrypt_credentials(
-        key,
-        username=updated_user,
-        password=updated_pass,
-        notes=updated_notes
+    sealed = seal(
+        session, VAULT, site,
+        {
+            "username": updated_user,
+            "password": updated_pass,
+            "notes": updated_notes,
+            "login_url": login_url or current.get("login_url"),
+        },
+        row=current_data,
     )
 
     with Spinner(f"Updating credentials for {site}"):
@@ -553,10 +534,8 @@ def update(
             access_token=session["access_token"],
             refresh_token=session["refresh_token"],
             site_name=site,
-            encrypted_blob=encrypted_blob,
-            iv=iv,
-            username_hint=updated_user,
             login_url=login_url,
+            **sealed,
         )
 
     typer.echo(f" Credentials for {site} updated successfully\n")
@@ -804,13 +783,9 @@ def generate(
     generated = generate_password(length, classes)
 
     if save is not None:
-        session, key = _get_session_and_key()
+        session = api_client.ensure_session()
 
-        encrypted_blob, iv = encrypt_credentials(
-            key,
-            username=user,
-            password=generated,
-        )
+        sealed = seal(session, VAULT, save, {"username": user, "password": generated, "notes": ""})
 
         with Spinner(f"Saving generated password for {save}"):
             try:
@@ -818,9 +793,7 @@ def generate(
                     access_token=session["access_token"],
                     refresh_token=session["refresh_token"],
                     site_name=save,
-                    encrypted_blob=encrypted_blob,
-                    iv=iv,
-                    username_hint=user,
+                    **sealed,
                 )
             except ConflictError:
                 typer.echo(
@@ -857,7 +830,7 @@ def search(
         psamvault vault search 2FA
         psamvault search "work email"
     """
-    session, key = _get_session_and_key()
+    session = api_client.ensure_session()
 
     # Fetch all vault entries
     site_results = []
@@ -867,7 +840,7 @@ def search(
                 access_token=session["access_token"],
                 refresh_token=session["refresh_token"],
             )
-            site_results = _search_credentials(key, raw_sites, query)
+            site_results = _search_credentials(session, raw_sites, query)
         except typer.Exit:
             raise
         except PsamVaultError as exc:
@@ -876,7 +849,6 @@ def search(
 
     # Reload session in case tokens rotated
     session = load_session()
-    key = bytes.fromhex(session["vek"])
 
     # Fetch all API key entries
     ak_results = []
@@ -886,7 +858,7 @@ def search(
                 access_token=session["access_token"],
                 refresh_token=session["refresh_token"],
             )
-            ak_results = _search_api_keys(key, raw_aks, query)
+            ak_results = _search_api_keys(session, raw_aks, query)
         except typer.Exit:
             raise
         except PsamVaultError as exc:
@@ -895,7 +867,6 @@ def search(
 
     # Reload session again
     session = load_session()
-    key = bytes.fromhex(session["vek"])
 
     # Fetch all secure notes
     note_results = []
@@ -905,7 +876,7 @@ def search(
                 access_token=session["access_token"],
                 refresh_token=session["refresh_token"],
             )
-            note_results = _search_notes(key, raw_notes, query)
+            note_results = _search_notes(session, raw_notes, query)
         except typer.Exit:
             raise
         except PsamVaultError as exc:

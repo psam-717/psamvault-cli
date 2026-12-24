@@ -165,7 +165,7 @@ def test_ak_list_with_no_keys_says_so(run, httpx_mock):
 
 def test_list_shows_the_note_from_the_blob(run, httpx_mock, monkeypatch):
     empty = {"entries": [], "total": 0}
-    monkeypatch.setattr("api_client.list_vault_entries", lambda **kwargs: empty)
+    monkeypatch.setattr("api_client.export_vault", lambda *args: [])
     monkeypatch.setattr("api_client.list_note_entries", lambda **kwargs: empty)
     _serve_list(httpx_mock, [_row("openai", NOTE, notes=None)])
 

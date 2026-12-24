@@ -461,6 +461,9 @@ BACKUP_KDF_ITERATIONS = 600_000
 
 KIT_KIND = "psamvault-key-envelope"
 KIT_FORMAT = 1
+# Opened with the keys of crypto_v2.backup_keys. A restore does not send the passphrase.
+KIT_FORMAT_V2 = 2
+KIT_V2_ALGORITHM = "argon2id+hkdf-sha256"
 
 
 def hash_passphrase(passphrase: str) -> str:
@@ -522,6 +525,7 @@ def build_kit(
     account_kdf_salt: str | None = None,
     iterations: int = BACKUP_KDF_ITERATIONS,
     created_at: datetime | None = None,
+    version: int = KIT_FORMAT,
 ) -> dict:
     """Build the recovery-kit document (the portable half of a backup).
 
@@ -532,17 +536,21 @@ def build_kit(
     `account_kdf_salt` is included because a restore onto a fresh machine has to derive
     the new login key *before* it has a session to ask the server for that salt. It is
     not a secret — the login endpoint hands it to any client that authenticates.
+
+    In a version 2 kit that salt is also the one the passphrase is stretched with.
     """
+    if version == KIT_FORMAT_V2:
+        from crypto_v2 import ARGON2
+
+        kdf = {"algo": KIT_V2_ALGORITHM, **ARGON2, "salt": salt}
+    else:
+        kdf = {"algo": "pbkdf2-hmac-sha256", "iterations": iterations, "salt": salt}
     return {
         "kind": KIT_KIND,
-        "format": KIT_FORMAT,
+        "format": version,
         "account": account,
         "slot_id": slot_id,
-        "kdf": {
-            "algo": "pbkdf2-hmac-sha256",
-            "iterations": iterations,
-            "salt": salt,
-        },
+        "kdf": kdf,
         "account_kdf_salt": account_kdf_salt,
         "wrapped_vek": wrapped_vek,
         "iv": iv,
@@ -569,14 +577,22 @@ def parse_kit(text: str) -> dict:
     if not isinstance(kit, dict) or kit.get("kind") != KIT_KIND:
         raise ValueError("That file is not a psamvault recovery kit.")
 
-    if kit.get("format") != KIT_FORMAT:
+    if kit.get("format") not in (KIT_FORMAT, KIT_FORMAT_V2):
         raise ValueError(
             f"Unsupported kit format {kit.get('format')!r} — this psamvault supports "
-            f"format {KIT_FORMAT}. Upgrade psamvault to use this kit."
+            f"formats {KIT_FORMAT} and {KIT_FORMAT_V2}. Upgrade psamvault to use this kit."
         )
 
     kdf = kit.get("kdf") or {}
-    if kdf.get("algo") != "pbkdf2-hmac-sha256":
+    if kit["format"] == KIT_FORMAT_V2:
+        from crypto_v2 import ARGON2
+
+        # The costs are fixed. A kit that names others was not written by psamvault.
+        if {name: kdf.get(name) for name in ("algo", *ARGON2)} != {"algo": KIT_V2_ALGORITHM, **ARGON2}:
+            raise ValueError("Unsupported kit KDF.")
+        if kit.get("account_kdf_salt") != kdf.get("salt"):
+            raise ValueError("Kit salts do not match.")
+    elif kdf.get("algo") != "pbkdf2-hmac-sha256":
         raise ValueError(f"Unsupported kit KDF {kdf.get('algo')!r}.")
 
     for field in ("salt", "iv", "wrapped_vek"):

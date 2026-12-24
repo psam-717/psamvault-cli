@@ -355,12 +355,11 @@ def test_patch_clears_notes_and_keeps_a_blank_password(client, monkeypatch):
     _response, body = _bootstrap(test_client)
     seen = {}
 
-    def update_entry(access_token, refresh_token, site_name, blob, iv, username_hint=None, login_url=None):
+    def update_entry(access_token, refresh_token, site_name, login_url=None, **sealed):
         from crypto import decrypt_credentials
 
-        seen["plain"] = decrypt_credentials(TEST_VEK, blob, iv)
+        seen["plain"] = decrypt_credentials(TEST_VEK, **sealed)
         seen["login_url"] = login_url
-        seen["username_hint"] = username_hint
         return {"ok": True}
 
     monkeypatch.setattr(api_client, "update_vault_entry", update_entry)
@@ -597,13 +596,17 @@ def test_decrypt_failure_on_reveal_is_an_error(client, monkeypatch):
     def bad_decrypt(*args, **kwargs):
         raise InvalidTag()
 
-    monkeypatch.setattr("dashboard.api.decrypt_credentials", bad_decrypt)
+    monkeypatch.setattr("dashboard.api.open_row", bad_decrypt)
     response = test_client.post(
         "/api/entries/GitHub/reveal",
         json={"fields": ["password"]},
         headers=_csrf(body),
     )
     assert response.status_code == 404
+
+
+def _old_server(_username):
+    raise NotFoundError("Not Found")
 
 
 def test_dashboard_login_then_logout_revokes_the_server_session(client, monkeypatch):
@@ -619,7 +622,7 @@ def test_dashboard_login_then_logout_revokes_the_server_session(client, monkeypa
     encrypted, iv = encrypt_vek(bytes(key), TEST_VEK)
     revoked = {}
 
-    def login(username, master):
+    def login(username, *, login_password):
         return {
             "access_token": "fresh-access",
             "refresh_token": "fresh-refresh",
@@ -632,6 +635,7 @@ def test_dashboard_login_then_logout_revokes_the_server_session(client, monkeypa
     def revoke(access_token, refresh_token):
         revoked["pair"] = (access_token, refresh_token)
 
+    monkeypatch.setattr(api_client, "prelogin", _old_server)
     monkeypatch.setattr(api_client, "login", login)
     monkeypatch.setattr(api_client, "logout", revoke)
 
@@ -745,7 +749,7 @@ def test_dashboard_login_returns_the_keychain_message_instead_of_a_500(client, m
     key = derive_key(derive_master_password(password), salt)
     encrypted, iv = encrypt_vek(bytes(key), TEST_VEK)
 
-    def login(username, master):
+    def login(username, *, login_password):
         return {
             "access_token": "fresh-access",
             "refresh_token": "fresh-refresh",
@@ -758,6 +762,7 @@ def test_dashboard_login_returns_the_keychain_message_instead_of_a_500(client, m
     def boom(*_args, **_kwargs):
         raise keyring.errors.NoKeyringError("No recommended backend was available")
 
+    monkeypatch.setattr(api_client, "prelogin", _old_server)
     monkeypatch.setattr(api_client, "login", login)
     monkeypatch.setattr(session.keyring, "set_password", boom)
     response = test_client.post(
@@ -1164,16 +1169,16 @@ def test_save_does_not_wipe_notes_that_were_never_revealed(client, monkeypatch):
     _response, body = _bootstrap(test_client)
     seen = {}
 
-    def update_entry(access_token, refresh_token, site_name, blob, iv, username_hint=None, login_url=None):
+    def update_entry(access_token, refresh_token, site_name, login_url=None, **sealed):
         from crypto import decrypt_credentials
 
-        seen["plain"] = decrypt_credentials(TEST_VEK, blob, iv)
+        seen["plain"] = decrypt_credentials(TEST_VEK, **sealed)
         return {"ok": True}
 
-    def update_key(access_token, refresh_token, name, service, blob, iv, notes=None):
+    def update_key(access_token, refresh_token, name, service, **sealed):
         from crypto import decrypt_api_key
 
-        seen["key"] = decrypt_api_key(TEST_VEK, blob, iv)
+        seen["key"] = decrypt_api_key(TEST_VEK, **sealed)
         return {"ok": True}
 
     monkeypatch.setattr(api_client, "update_vault_entry", update_entry)

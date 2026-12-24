@@ -8,25 +8,29 @@ from pathlib import Path
 import keyring
 import keyring.errors
 import typer
+from cryptography.exceptions import InvalidTag
 
 import keychain
 
 import api_client
 from config import CONFIG_DIR, CONFIG_FILE, is_configured
-from crypto import (
-    decrypt_api_key,
-    decrypt_credentials,
-    export_encrypt,
-)
+from crypto import export_encrypt
+from entries import API_KEY, VAULT, on_v2, open_row
+from errors import PsamVaultError
 from session import (
     SESSION_DIR,
     SESSION_FILE,
     _SESSION_KEYS,
     _SERVICE,
     _VERSION_FILE,
+    _VERSION_KEY,
+    V2_ACCOUNTS_FILE,
+    forget_v2,
     load_session,
 )
+from secret_prompt import secret_prompt
 from spinner import Spinner
+import vault_access
 
 app = typer.Typer(
     name="uninstall",
@@ -67,7 +71,7 @@ def _prompt_passphrase(confirm: bool = True) -> str:
 def _clear_local_data() -> None:
     """Remove all local psamvault data — keychain, config files, session."""
     # Clear keychain session entries
-    for key in _SESSION_KEYS:
+    for key in (*_SESSION_KEYS, _VERSION_KEY):
         try:
             keychain.call(keyring.delete_password, _SERVICE, key)
         except keyring.errors.PasswordDeleteError:
@@ -86,6 +90,10 @@ def _clear_local_data() -> None:
     # Remove last_seen_version
     if _VERSION_FILE.exists():
         _VERSION_FILE.unlink()
+
+    # Remove the list of accounts that use the new encryption
+    if V2_ACCOUNTS_FILE.exists():
+        V2_ACCOUNTS_FILE.unlink()
 
     # Remove config.env
     if CONFIG_FILE.exists():
@@ -172,13 +180,13 @@ def uninstall() -> None:
         raise typer.Exit()
 
     session = api_client.ensure_session()
-    vek = bytes.fromhex(session["vek"])
 
     export_path = _find_export_path()
 
     # ── Step 1: Fetch and decrypt all vault entries ─────────────────────
     typer.echo("")
     credentials = []
+    unreadable: list[str] = []
     with Spinner("Fetching vault entries"):
         try:
             raw_entries = api_client.export_vault(
@@ -193,18 +201,13 @@ def uninstall() -> None:
 
     # Reload session in case tokens were rotated
     session = load_session()
-    vek = bytes.fromhex(session["vek"])
 
     with Spinner("Decrypting credentials"):
         for entry in raw_entries:
             try:
-                decrypted = decrypt_credentials(
-                    vek,
-                    encrypted_blob=entry["encrypted_blob"],
-                    iv=entry["iv"],
-                )
+                decrypted = open_row(session, VAULT, entry)
             except Exception:
-                # Skip entries that fail to decrypt — corrupted data
+                unreadable.append(entry["site_name"])
                 continue
 
             cred = {
@@ -213,8 +216,8 @@ def uninstall() -> None:
                 "password": decrypted["password"],
                 "notes": decrypted.get("notes", ""),
             }
-            if entry.get("login_url"):
-                cred["login_url"] = entry["login_url"]
+            if decrypted.get("login_url"):
+                cred["login_url"] = decrypted["login_url"]
             credentials.append(cred)
 
     # ── Step 2: Fetch and decrypt all API keys ──────────────────────────
@@ -234,12 +237,9 @@ def uninstall() -> None:
     with Spinner("Decrypting API keys"):
         for entry in raw_api_keys:
             try:
-                decrypted = decrypt_api_key(
-                    vek,
-                    encrypted_blob=entry["encrypted_blob"],
-                    iv=entry["iv"],
-                )
+                decrypted = open_row(session, API_KEY, entry)
             except Exception:
+                unreadable.append(entry["name"])
                 continue
 
             api_keys.append({
@@ -251,6 +251,12 @@ def uninstall() -> None:
 
     # ── Step 3: Print summary of what will be exported ──────────────────
     typer.echo(f"\n  Found: {len(credentials)} credential(s), {len(api_keys)} API key(s)\n")
+    if unreadable:
+        typer.echo(
+            f"  ⚠  {len(unreadable)} could not be decrypted and will NOT be in the backup:"
+            f"\n     {', '.join(unreadable)}\n",
+            err=True,
+        )
 
     # ── Step 4: Get export passphrase ───────────────────────────────────
     passphrase = _prompt_passphrase(confirm=True)
@@ -284,12 +290,29 @@ def uninstall() -> None:
     )
 
     if delete_server:
+        auth_key = None
+        username = None
+        if on_v2(session):
+            # The server asks for the login again. A stolen session cannot delete the account.
+            while auth_key is None:
+                password = secret_prompt("  Login password, to confirm")
+                try:
+                    _vek, auth_key = vault_access.confirm_password(session, password)
+                except InvalidTag:
+                    typer.echo("  That password is not correct.", err=True)
+            try:
+                username = api_client.me(session["access_token"])["username"]
+            except PsamVaultError:
+                pass
         with Spinner("Deleting account from server"):
             try:
                 api_client.delete_account(
                     access_token=session["access_token"],
                     refresh_token=session["refresh_token"],
+                    auth_key=auth_key,
                 )
+                if username:
+                    forget_v2(username)
                 typer.echo("  ✓ Account and all data deleted from server.")
             except typer.Exit:
                 raise

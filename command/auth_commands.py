@@ -1,10 +1,9 @@
-import os
 import sys
 import time
 
 import typer
 
-from crypto import derive_key, derive_master_password, decrypt_vek, encrypt_vek, generate_vek
+from crypto import derive_key, derive_master_password, decrypt_vek
 import api_client
 import keychain
 from config import DEFAULT_API_URL, generate_pepper, get_config, is_configured, save_config
@@ -20,6 +19,7 @@ from session import (
 )
 
 from spinner import Spinner
+import vault_access
 
 app = typer.Typer(
     name="auth",
@@ -204,23 +204,9 @@ def signup(
 
     typer.echo("")
 
-    # Generate kdf_salt and VEK client-side so we can encrypt everything
-    # in one atomic round-trip to the server.
-    kdf_salt_bytes = os.urandom(32)
-    kdf_salt_hex = kdf_salt_bytes.hex()
-    vek = generate_vek()
-    master = derive_master_password(login_password)
-    login_key = derive_key(master, kdf_salt_hex)
-    encrypted_vek_hex, vek_iv_hex = encrypt_vek(login_key, vek)
-
     try:
         with Spinner("Creating your account"):
-            result = api_client.signup(
-                username, email, master,
-                kdf_salt=kdf_salt_hex,
-                encrypted_vek=encrypted_vek_hex,
-                vek_iv=vek_iv_hex,
-            )
+            result, _vek, _auth_key = vault_access.new_account(username, email, login_password)
     except typer.Exit:
         raise
     except PsamVaultError as exc:
@@ -232,11 +218,11 @@ def signup(
         "\n  Important: your login password also protects your vault encryption."
         "\n  If you lose it, your vault cannot be recovered. Store it safely.\n"
     )
-    _offer_vault_backup(result["username"], master, no_backup)
+    _offer_vault_backup(result["username"], login_password, no_backup)
     typer.echo("Run  'psamvault login'  to start using your vault.")
 
 
-def _offer_vault_backup(username: str, master: str, no_backup: bool) -> None:
+def _offer_vault_backup(username: str, password: str, no_backup: bool) -> None:
     """Offer a vault backup right after signup — the moment it is cheapest to do.
 
     Interactively this prompts. In a script (no terminal) it prints the one-line
@@ -266,43 +252,29 @@ def _offer_vault_backup(username: str, master: str, no_backup: bool) -> None:
         return
 
     from command.backup_commands import _print_kit_advice, _prompt_passphrase, _write_kit
-    from crypto import build_kit, hash_passphrase, wrap_vek_with_passphrase
+    from crypto import build_kit
 
     passphrase = _prompt_passphrase()
 
     try:
         with Spinner("Signing in to store the backup"):
-            login_result = api_client.login(username, master)
+            signed_in = vault_access.sign_in(username, password)
     except Exception as exc:  # noqa: BLE001 - the account exists; never fail signup here
         typer.echo(f"\n  ⚠  Could not set up the backup automatically ({exc}).", err=True)
         typer.echo("  → Run  psamvault login  then  psamvault backup create\n", err=True)
         return
 
-    save_session(
-        access_token=login_result["access_token"],
-        refresh_token=login_result["refresh_token"],
-        kdf_salt=login_result["kdf_salt"],
-        vek=decrypt_vek(
-            derive_key(master, login_result["kdf_salt"]),
-            login_result["encrypted_vek"],
-            login_result["vek_iv"],
-        ).hex(),
-        encrypted_vek=login_result["encrypted_vek"],
-        vek_iv=login_result["vek_iv"],
-    )
-
-    vek = bytes.fromhex(load_session()["vek"])
-    wrapped, iv, salt = wrap_vek_with_passphrase(passphrase, vek)
+    signed_in.save()
+    session = load_session()
+    slot, kit_fields = vault_access.make_backup(session, signed_in.vek, passphrase)
 
     try:
         with Spinner("Storing backup slot"):
             created = api_client.create_key_envelope(
-                access_token=login_result["access_token"],
-                refresh_token=login_result["refresh_token"],
-                passphrase_hash=hash_passphrase(passphrase),
-                wrapped_vek=wrapped,
-                iv=iv,
-                kdf_salt=salt,
+                access_token=session["access_token"],
+                refresh_token=session["refresh_token"],
+                auth_key=signed_in.auth_key,
+                **slot,
             )
     except Exception as exc:  # noqa: BLE001
         typer.echo(f"\n  ⚠  Could not store the backup slot ({exc}).", err=True)
@@ -311,11 +283,9 @@ def _offer_vault_backup(username: str, master: str, no_backup: bool) -> None:
 
     kit = build_kit(
         account=username,
-        wrapped_vek=wrapped,
-        iv=iv,
-        salt=salt,
         slot_id=created["slot_id"],
-        account_kdf_salt=login_result["kdf_salt"],
+        account_kdf_salt=session["kdf_salt"],
+        **kit_fields,
     )
     path = _write_kit(kit, None)
     typer.echo(f"  ✓ Backup slot stored (id {created['slot_id'][:8]}…)")
@@ -407,8 +377,7 @@ def login():
 
     try:
         with Spinner("Authenticating"):
-            master = derive_master_password(login_password)
-            result = api_client.login(username, master)
+            signed_in = vault_access.sign_in(username, login_password)
     except typer.Exit:
         raise
     except NetworkError as exc:
@@ -456,25 +425,29 @@ def login():
         typer.echo(f"Error: Could not reach the server. Is it running?\n{e}", err=True)
         raise typer.Exit(code=1)
 
-    # Derive the login key locally and use it to decrypt the VEK from the server.
-    # The VEK is stored in the session so vault commands can use it directly
+    # The vault key is stored in the session so vault commands can use it directly
     # without re-deriving or prompting the user again.
-    login_key = derive_key(master, result["kdf_salt"])
-    vek = decrypt_vek(login_key, result["encrypted_vek"], result["vek_iv"])
-
-    save_session(
-        access_token=result["access_token"],
-        refresh_token=result["refresh_token"],
-        kdf_salt=result["kdf_salt"],
-        vek=vek.hex(),
-        encrypted_vek=result["encrypted_vek"],
-        vek_iv=result["vek_iv"],
-    )
+    signed_in.save()
+    result = signed_in.result
 
     typer.echo(f"\n Logged in as {username}")
     typer.echo(" Your vault is ready. Try 'psamvault list' to see your entries.")
 
-    if not result["has_recovery_codes"]:
+    if signed_in.upgraded:
+        _report_upgrade(signed_in)
+    elif signed_in.upgrade_failed:
+        typer.echo(
+            f"\n  ⚠  Your account could not move to the new encryption: {signed_in.upgrade_failed}."
+            "\n     Everything still works. The next  psamvault login  tries again."
+        )
+    if result.get("old_backup_slots"):
+        typer.echo(
+            "\n  ⚠  Your backup was made before psamvault 0.9. Restoring from it sends the backup"
+            "\n     passphrase to the server."
+            "\n  → Run  psamvault backup rotate  and choose a new passphrase."
+        )
+
+    if not result["has_recovery_codes"] and not signed_in.upgraded:
         typer.echo(
             "\n  ⚠  You have no recovery codes set up."
             "\n     If you forget your password, you will not be able to recover your account."
@@ -482,6 +455,23 @@ def login():
         )
 
     _check_for_backup_after_login()
+
+
+def _report_upgrade(signed_in: vault_access.SignIn) -> None:
+    """Say what the upgrade changed, and replace the recovery codes it deleted."""
+    typer.echo(
+        "\n  ✓ Your account now uses the new encryption. Your password no longer leaves this"
+        "\n    machine in a form that could open your vault."
+        "\n    • Your other machines were signed out. They need psamvault 0.9 or later."
+        "\n    • Agents need psamvault-mcp 0.8 or later to read what you save from now on."
+        "\n    • Your old recovery codes were deleted. Nobody can use them any more."
+    )
+    if sys.stdin.isatty() and typer.confirm("\n  Make new recovery codes now?", default=True):
+        from command.recovery_commands import replace_codes
+
+        replace_codes(load_session(), signed_in.vek, signed_in.auth_key)
+        return
+    typer.echo("  → Run  psamvault generate-codes  to make new ones.")
 
 
 @app.command()
@@ -536,7 +526,7 @@ def migrate():
     typer.echo("  Logging you in...\n")
     with Spinner("Authenticating"):
         try:
-            result = api_client.login(username, master)
+            result = api_client.login(username, login_password=master)
         except typer.Exit:
             raise
         except PsamVaultError as exc:
