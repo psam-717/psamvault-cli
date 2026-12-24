@@ -12,6 +12,14 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.10.0": [
+        "New:   `psamvault rotate-key` replaces your vault key and re-encrypts every entry, all or nothing. Use it",
+        "       when a kit file, a recovery code or a machine with your vault on it may be in the wrong hands.",
+        "       Every old copy of the key stops working. You get a new kit file and 8 new recovery codes, and",
+        "       your other machines need `psamvault login`. `--dry-run` checks every entry and changes nothing",
+        "Note:  if your account was made before 0.9, running it once also makes useless whatever the server or",
+        "       its traffic gave away before the move. It needs the current server",
+    ],
     "0.9.0": [
         "New:   what you send to log in, use a recovery code or restore from a backup can no longer open your",
         "       vault. Your account moves over at your next `psamvault login`. Upgrade every machine to 0.9 and",

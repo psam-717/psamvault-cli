@@ -4,7 +4,7 @@ A secure command-line password vault for the terminal — **with a web dashboard
 
 Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext, or anything that opens your vault. [SECURITY.md](SECURITY.md#what-the-server-receives) says what it does receive, and the one exception for accounts made before 0.9.
 
-Your entries live on the server, encrypted under a key that never changes, and the key material stays on your device: the pepper is generated per machine, kept in the OS keychain, and never sent anywhere. That one design choice explains everything that is unusual about using psamvault — what a lost laptop costs you (the *key*, not the data), why a login password alone will not get you in on a new machine, and why a backup here means a backup of the key rather than a copy of your entries.
+Your entries live on the server, encrypted under a key that only you can replace, and the key material stays on your device: the pepper is generated per machine, kept in the OS keychain, and never sent anywhere. That one design choice explains everything that is unusual about using psamvault — what a lost laptop costs you (the *key*, not the data), why a login password alone will not get you in on a new machine, and why a backup here means a backup of the key rather than a copy of your entries.
 
 **Full documentation:** [docs/README.md](docs/README.md).
 
@@ -71,7 +71,7 @@ Every command, every flag, and — importantly — **when** to run each one: [do
 - Each entry is **bound to its name, its kind and your account**, so a server that answers with a different entry is caught
 - **AES-256-GCM** for all encryption (authenticated — detects tampering); **PBKDF2-HMAC-SHA256** with 600,000 iterations for the login password and **Argon2id** for recovery codes and backup passphrases, all on your machine
 - **Backup kit files** hold key material only — never the pepper, the passphrase, entry plaintext or ciphertext — and are written owner-only
-- **A backup protects against losing a machine, not against a compromised one**, and rotating a backup passphrase does not disarm a kit file that was already copied — a kit is not a data backup either
+- **A backup protects against losing a machine, not against a compromised one**, and rotating a backup passphrase does not disarm a kit file that was already copied; `psamvault rotate-key` does — a kit is not a data backup either
 - The **reveal guardrail is a guardrail, not a boundary**: an agent with your shell *and* your keychain can read the credential anyway. The real boundary is running the agent as a different OS user
 - Your **VEK** is stored locally only during an active session, and **restore is proof-checked** — it decrypts one of your real entries and reports honestly if it cannot
 - **Server-side sessions** — the dashboard keeps the VEK and the API tokens in the dashboard process, not in a file and not in the browser. `pv dashboard` puts a one-time token in the URL fragment. The page exchanges that token once for an HttpOnly, SameSite=Strict cookie. The cookie is a random session id. It is not the vault key. Notes are not in the list or the detail response; revealing them is the same gate as `get` / `ak-get`
@@ -97,7 +97,7 @@ The pages are grouped the way you would use them: **Introduction** (what it is, 
 ## What psamvault is not
 
 - **Not a boundary against a compromised machine.** The reveal guardrail is a guardrail, not a boundary, and a backup protects against *losing* a machine, not against a *compromised* one.
-- **Not true key revocation.** Rotating a backup passphrase revokes the server-side copy, but the vault key itself never changes — a kit file you already copied still holds key material that works.
+- **Not undone by a new backup passphrase.** `psamvault backup rotate` leaves the vault key as it is, so a kit file someone already copied still works. `psamvault rotate-key` replaces the key.
 - **Not a data backup.** A kit file restores *access* to data that still lives on the server; `psamvault export` is the artifact that carries the entries.
 - **Not a single point of failure, by design.** Recovery codes and a vault backup are independent paths back in — set up both.
 - **Not a way to recover a deleted account.** If `uninstall` deleted the account, the entries are gone from the server; an export dump is what rebuilds them.

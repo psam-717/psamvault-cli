@@ -360,8 +360,8 @@ def backup_rotate(
     typer.echo("\n  Rotate backup passphrase\n")
     typer.echo(
         "  This stores a new slot and revokes every other slot on the server.\n"
-        "  Old kit files are refused from now on — but a kit you copied earlier still\n"
-        "  contains key material, so destroy the copies you no longer trust.\n"
+        "  Old kit files are refused from now on, but a copy of one still contains your vault\n"
+        "  key. If one may be in the wrong hands, run  psamvault rotate-key  instead.\n"
     )
     if not typer.confirm("  Continue?"):
         typer.echo("  Cancelled.\n")
