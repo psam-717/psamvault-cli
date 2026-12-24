@@ -277,7 +277,7 @@ class FakeServer:
                 {
                     "slot_id": slot["slot_id"], "kind": "passphrase", "created_at": STAMP,
                     "last_verified_at": None, "revoked": slot["revoked"],
-                    "needs_rotation": slot["version"] == 1 and user["version"] == 2,
+                    "needs_rotation": slot["version"] == 1 and user["version"] == 2 and not slot["revoked"],
                 }
                 for slot in user["slots"]
             ]

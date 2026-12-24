@@ -6,6 +6,20 @@ order: 60
 
 # Upgrading
 
+## Upgrading to 0.9: do every machine, and the MCP
+
+The first `psamvault login` with 0.9 moves your account to the new encryption
+([what changes](../../SECURITY.md#what-the-server-receives)). From then on the account does not accept an
+older psamvault, and entries you save cannot be read by an older `psamvault-mcp`. So:
+
+1. Upgrade psamvault on every machine you use, and `psamvault-mcp` to 0.8 or later wherever an agent uses it.
+2. Run `psamvault login` on one of them. Accept the offer of new recovery codes and write them down.
+3. Run `psamvault backup rotate` and choose a new passphrase, if you had a backup.
+4. Run `psamvault login` on the other machines. They were signed out.
+
+An older psamvault prints an upgrade message if it tries to log in. Nothing in your vault is lost, whatever
+order you do it in.
+
 ## Check for and install the latest version
 
 Check for and install the latest version from PyPI.

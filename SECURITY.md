@@ -34,43 +34,71 @@ The sensitive half of psamvault lives on your device, not on the server:
 
 | Material | Where it lives | What the server stores |
 |---|---|---|
-| Login password | nowhere — typed each time | an Argon2id hash of the pepper-derived value |
+| Login password | nowhere — typed each time | an Argon2id hash of the `auth` half derived from it |
 | Pepper | OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) | never |
 | Vault Encryption Key (VEK) | unwrapped into the keychain/memory during a session | only as an AES-256-GCM ciphertext |
-| Passwords, API key values, notes | never persisted | ciphertext only |
-| Entry labels: site names, usernames, login URLs, API key names and services, note titles and categories | shown in listings | **plaintext**, so entries can be listed and looked up |
-| Recovery codes | wherever you wrote them down | an Argon2id hash of each code |
-| Backup passphrase | nowhere | an Argon2id hash, used to verify a restore attempt |
+| Passwords, API key values, notes, usernames | never persisted | ciphertext only |
+| Entry labels: site names, login URLs, API key names and services, note titles and categories | shown in listings | **plaintext**, so entries can be listed and looked up |
+| Recovery codes | wherever you wrote them down | an Argon2id hash of the `auth` half of each code |
+| Backup passphrase | nowhere | an Argon2id hash of its `auth` half, used to verify a restore attempt |
 | Recovery kit file | the path you chose (Desktop by default), mode `0600` | never |
 
-The key chain is:
+The key chain, for an account made with or moved to psamvault 0.9 (encryption version 2), is:
 
 ```
-login password --HMAC-SHA256(pepper)--> master --PBKDF2-HMAC-SHA256(600k, kdf_salt)--> login key
-login key --AES-256-GCM--> unwrap the encrypted VEK --> VEK --AES-256-GCM--> every entry
+pepper --HKDF("psamvault/v2/pepper")--> pepper2
+login password --HMAC-SHA256(pepper2)--> PBKDF2-HMAC-SHA256(600k, kdf_salt) --> stretched
+stretched --HKDF("psamvault/v2/auth")--> auth   sent to the server
+stretched --HKDF("psamvault/v2/wrap")--> wrap   never leaves the machine
+wrap --AES-256-GCM--> unwrap the encrypted VEK --> VEK --AES-256-GCM--> every entry
 ```
+
+A backup passphrase and a recovery code go through Argon2id (3 passes, 64 MiB, 4 lanes) with the
+account's `kdf_salt`, and are then split into `auth` and `wrap` the same way under labels of their own.
 
 ### What the server receives
 
-What the server *stores* cannot open your vault. What it *receives* in some requests can, for as
-long as it is handling them:
-
 | When you | The server receives | Which can open |
 |---|---|---|
-| sign up, log in, or set a new password | the pepper-derived `master` value, not the password you typed | the login key, and with it the VEK |
-| use a recovery code | the code itself | the VEK copy wrapped under that code |
-| restore from a backup passphrase | the passphrase itself | the VEK copy in that backup slot |
+| sign up, log in, or set a new password | the `auth` half | nothing |
+| use a recovery code | the `auth` half of the code | nothing |
+| restore from a backup passphrase | the `auth` half of the passphrase | nothing |
 
-The server checks each value against its Argon2id hash and does not store it. That protects you
-from someone who steals the database. It does **not** protect you from someone who controls the
-running server, or a server that logs request bodies: they could decrypt the vault of anyone who
-logs in, recovers or restores while they have access.
+HKDF is one-way, so neither the server nor someone who reads its requests can get from `auth` to
+`wrap`. They can still **guess**: whoever holds `auth`, or the hash of it, can test guesses of a backup
+passphrase, at the cost of one Argon2id run each. Use a long one. A recovery code has 130 random bits,
+so guessing it is hopeless, and guessing a login password also needs the pepper.
 
-This is a known weakness, not a design goal. The planned fix is a second key scheme that sends a
-separate value for signing in, from which the vault key cannot be derived.
+**Accounts made before 0.9.** psamvault before 0.9 sent values that could open the vault: the
+login key's input at every login, the recovery code itself, and the backup passphrase itself. An
+account moves to the new scheme the next time you log in with 0.9 or later. What is left of the
+old one after that:
+
+- That login sends the old value one last time. The new keys are not derived from it, so a server that
+  kept it, then or years ago, cannot compute `wrap`. It could have opened the vault key **before** the
+  move, and the vault key itself does not change. If you think the server was compromised back then,
+  the entries it could read then are the exposure.
+- Your old recovery codes are deleted. Make new ones with `psamvault generate-codes`.
+- A backup made before 0.9 still works, and restoring from it sends its passphrase. psamvault does that
+  only when you run `psamvault restore --old-backup` or use the old kit file, never because the server
+  asks. `psamvault backup rotate` replaces it.
+- This machine remembers which accounts have moved, in `~/.psamvault/v2_accounts.json` as hashes, and
+  refuses a server that asks for the old login again.
+
+Changing the backups or the recovery codes, and deleting the account, need the login password again,
+which the server checks. A stolen session token is not enough.
+
+### What an entry is bound to
+
+An entry written by 0.9 or later is encrypted together with your account id, its kind and its id, and
+its name and login URL are sealed inside. If the server answers a request for `github.com` with the
+entry of another site, or moves one entry's contents into another, the entry does not decrypt and nothing is
+shown. An entry stored by an older version is not bound until you update it. The server can also
+still hide an entry or return an older version of the same entry, and the client cannot tell.
 
 psamvault 0.5.5 to 0.8.0 also sent the notes on API keys in plaintext, beside the encrypted copy.
-Later versions do not.
+Later versions do not. Versions before 0.9 sent a readable copy of each site's username. This one
+does not, and it shows the encrypted one.
 
 **Why the pepper makes a backup necessary.** The pepper is generated per device and never sent
 to the server, so the same login password derives a different key on a different machine. That is
@@ -80,18 +108,18 @@ the same VEK under it, and stores that wrap; entries are never re-encrypted.
 
 ### What a backup contains
 
-`psamvault backup create` wraps the VEK under a passphrase you choose, using
-PBKDF2-HMAC-SHA256 (600,000 iterations, random salt) + AES-256-GCM, and places the wrap in two
+`psamvault backup create` wraps the VEK under a passphrase you choose, using Argon2id
++ AES-256-GCM (a kit written before 0.9 used PBKDF2-HMAC-SHA256), and places the wrap in two
 independent places: a server-side slot, and a portable kit file (`0600`). The kit holds key
 material only — no entry plaintext, no ciphertext, no pepper, no passphrase. The server stores
-the wrapped VEK alongside an Argon2id hash of the passphrase, which exists solely to verify a
+the wrapped VEK alongside an Argon2id hash of the passphrase's `auth` half, which exists solely to verify a
 restore attempt.
 
 ### Why the restore endpoints are not an unauthenticated password reset
 
 The server stores nothing that unwraps the VEK, so it cannot verify possession of the key itself.
 A restore is therefore authenticated on the one thing the server *can* verify: an Argon2id
-hash of the backup passphrase. Without that, a public endpoint that rewrites an account's login
+hash of the backup passphrase's `auth` half. Without that, a public endpoint that rewrites an account's login
 wrap would be a lockout/DoS vector by construction. The passphrase-verifying endpoints are also
 rate-limited (5 attempts per hour), and a successful restore revokes every live refresh token so
 an old session cannot outlive the rotation.

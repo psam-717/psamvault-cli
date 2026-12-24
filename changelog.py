@@ -12,6 +12,22 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.9.0": [
+        "New:   what you send to log in, use a recovery code or restore from a backup can no longer open your",
+        "       vault. Your account moves over at your next `psamvault login`. Upgrade every machine to 0.9 and",
+        "       psamvault-mcp to 0.8 first: the account then refuses older versions, with a message that says so",
+        "New:   an entry is bound to your account, its name and its id, and its login URL is sealed inside. A",
+        "       server that answers with another entry is caught instead of believed",
+        "Changed: the move signs out your other machines and deletes your old recovery codes. `login` offers",
+        "       to make new ones. New codes are longer: 26 letters and digits",
+        "Changed: replace a backup made before 0.9 with `psamvault backup rotate` and a new passphrase. The old",
+        "       one still works with `psamvault restore --old-backup`, which sends its passphrase to the server",
+        "Changed: `backup create`, `rotate` and `revoke`, and deleting the account, ask for your login password",
+        "Changed: usernames in `list`, `site-list` and the dashboard are read from the encrypted entry. The CLI",
+        "       no longer sends or reads the readable copy the server kept",
+        "Fixed: `psamvault list` and `site-list` show every site. They stopped at 50",
+        "Fixed: `export` and `uninstall` name the entries they could not decrypt instead of skipping them",
+    ],
     "0.8.2": [
         "New:   `psamvault policy allow-path`, `remove-path` and `paths` manage the files the MCP export tools",
         "       may write a key into, besides the agent host's own. psamvault-mcp 0.6.0 warns about any other",
