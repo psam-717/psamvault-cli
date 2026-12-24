@@ -869,7 +869,7 @@ psamvault uninstall
 
 **What it does:**
 
-1. Fetches all vault entries and API keys from the server
+1. Fetches all vault entries, API keys and secure notes from the server. If any of them cannot be fetched, it stops and removes nothing
 2. Decrypts them locally with your VEK
 3. Prompts for a passphrase and saves an encrypted export to `~/Desktop/psamvault-backup-<date>.json`
 4. Optionally deletes your account and all data from the server
