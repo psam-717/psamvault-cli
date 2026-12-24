@@ -32,13 +32,15 @@ This security policy covers the **psamvault CLI** repository. The backend API
 
 The sensitive half of psamvault lives on your device, not on the server:
 
-| Material | Where it lives | What the server sees |
+| Material | Where it lives | What the server stores |
 |---|---|---|
-| Login password | nowhere — typed each time | only an Argon2id hash of the pepper-derived value |
+| Login password | nowhere — typed each time | an Argon2id hash of the pepper-derived value |
 | Pepper | OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service) | never |
 | Vault Encryption Key (VEK) | unwrapped into the keychain/memory during a session | only as an AES-256-GCM ciphertext |
-| Entry plaintext | never persisted | never — ciphertext only |
-| Backup passphrase | nowhere | never — only an Argon2id hash, used to verify a restore attempt |
+| Passwords, API key values, notes | never persisted | ciphertext only |
+| Entry labels: site names, usernames, login URLs, API key names and services, note titles and categories | shown in listings | **plaintext**, so entries can be listed and looked up |
+| Recovery codes | wherever you wrote them down | an Argon2id hash of each code |
+| Backup passphrase | nowhere | an Argon2id hash, used to verify a restore attempt |
 | Recovery kit file | the path you chose (Desktop by default), mode `0600` | never |
 
 The key chain is:
@@ -47,6 +49,28 @@ The key chain is:
 login password --HMAC-SHA256(pepper)--> master --PBKDF2-HMAC-SHA256(600k, kdf_salt)--> login key
 login key --AES-256-GCM--> unwrap the encrypted VEK --> VEK --AES-256-GCM--> every entry
 ```
+
+### What the server receives
+
+What the server *stores* cannot open your vault. What it *receives* in some requests can, for as
+long as it is handling them:
+
+| When you | The server receives | Which can open |
+|---|---|---|
+| sign up, log in, or set a new password | the pepper-derived `master` value, not the password you typed | the login key, and with it the VEK |
+| use a recovery code | the code itself | the VEK copy wrapped under that code |
+| restore from a backup passphrase | the passphrase itself | the VEK copy in that backup slot |
+
+The server checks each value against its Argon2id hash and does not store it. That protects you
+from someone who steals the database. It does **not** protect you from someone who controls the
+running server, or a server that logs request bodies: they could decrypt the vault of anyone who
+logs in, recovers or restores while they have access.
+
+This is a known weakness, not a design goal. The planned fix is a second key scheme that sends a
+separate value for signing in, from which the vault key cannot be derived.
+
+psamvault 0.5.5 to 0.8.0 also sent the notes on API keys in plaintext, beside the encrypted copy.
+Later versions do not.
 
 **Why the pepper makes a backup necessary.** The pepper is generated per device and never sent
 to the server, so the same login password derives a different key on a different machine. That is
@@ -65,8 +89,8 @@ restore attempt.
 
 ### Why the restore endpoints are not an unauthenticated password reset
 
-The server cannot unwrap the VEK — it holds no key — so it can never verify possession of the key
-itself. A restore is therefore authenticated on the one thing the server *can* verify: an Argon2id
+The server stores nothing that unwraps the VEK, so it cannot verify possession of the key itself.
+A restore is therefore authenticated on the one thing the server *can* verify: an Argon2id
 hash of the backup passphrase. Without that, a public endpoint that rewrites an account's login
 wrap would be a lockout/DoS vector by construction. The passphrase-verifying endpoints are also
 rate-limited (5 attempts per hour), and a successful restore revokes every live refresh token so

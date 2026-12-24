@@ -466,9 +466,9 @@ KIT_FORMAT = 1
 def hash_passphrase(passphrase: str) -> str:
     """Argon2id-hash a backup passphrase for server-side storage.
 
-    The server only needs this to *authenticate* a restore request. It never sees the
-    passphrase in a storing position and can never derive the wrapping key from this hash,
-    so the wrapped VEK it holds stays opaque to it.
+    The server only needs this to *authenticate* a restore request, and cannot derive the
+    wrapping key from it. A restore request does carry the passphrase itself (see "What the
+    server receives" in SECURITY.md).
     """
     return _ph.hash(passphrase)
 

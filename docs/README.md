@@ -6,7 +6,7 @@ order: 0
 
 # psamvault documentation
 
-psamvault is a secure command-line password vault for the terminal — **with a web dashboard**. Your credentials are **encrypted locally** before being sent to the server — the server never sees your plaintext passwords or your encryption key.
+psamvault is a secure command-line password vault for the terminal — **with a web dashboard**. Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext. Logging in does send it a value that could open your vault: see [What the server receives](../SECURITY.md#what-the-server-receives).
 
 These pages are the full documentation. The [project README](../README.md) is the landing page, and [SECURITY.md](../SECURITY.md) documents the key material and the threat model.
 

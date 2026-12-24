@@ -2,7 +2,7 @@
 
 A secure command-line password vault for the terminal — **with a web dashboard**.
 
-Your credentials are **encrypted locally** before being sent to the server — the server never sees your plaintext passwords or your encryption key.
+Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext. Logging in does send it a value that could open your vault: [SECURITY.md](SECURITY.md#what-the-server-receives) says which requests, and what is planned.
 
 Your entries live on the server, encrypted under a key that never changes, and the key material stays on your device: the pepper is generated per machine, kept in the OS keychain, and never sent anywhere. That one design choice explains everything that is unusual about using psamvault — what a lost laptop costs you (the *key*, not the data), why a login password alone will not get you in on a new machine, and why a backup here means a backup of the key rather than a copy of your entries.
 
