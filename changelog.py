@@ -12,6 +12,24 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.8.1": [
+        "Fixed: `psamvault ak-add` and `psamvault ak-update` no longer send the note in plaintext. It was",
+        "       already inside the encrypted entry, and 0.5.5 to 0.8.0 also sent a readable copy that the server",
+        "       stored. Updating the CLI stops new copies; it does not remove the ones already stored",
+        "Fixed: `psamvault ak-list` and `psamvault list` read notes from the encrypted entry, decrypted on this",
+        "       machine, so an old note no longer shows after it was edited in the dashboard. A row that cannot",
+        "       be decrypted shows `(could not decrypt)` instead of its note",
+        "Changed: psamvault-mcp still reads notes from the server's readable copy, so `list_api_keys` shows an",
+        "       agent no note for a key added with this version, and the previous note for one updated with it.",
+        "       Key names and values are not affected",
+        "Tests: the add and update request bodies have no `notes` field and do not contain the note text; the",
+        "       lists show the note from the encrypted entry, ignore a readable copy the server still has, and",
+        "       never print a key value",
+        "Docs:  SECURITY.md says what the server receives, not only what it stores: logging in, using a recovery",
+        "       code and restoring from a backup passphrase each send a value that could open that vault, and",
+        "       entry labels such as site names and usernames are stored in plaintext. The README, overview,",
+        "       backup guide and command reference match it",
+    ],
     "0.8.0": [
         "New:   `psamvault generate --save` stores the password and does not print it; `--show` prints it as well.",
         "       A bare `generate` still prints for a human at the terminal. Printing is gated: an agent running",
