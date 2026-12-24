@@ -58,7 +58,7 @@ def test_a_human_grants_a_tool_and_the_trail_records_it(monkeypatch):
     result = runner.invoke(app, ["policy", "allow-tool", "ledger-key", "Use_Credential"])
     assert result.exit_code == 0, result.output
     assert "use_credential" in result.output
-    assert "audit" in result.output
+    assert "mcp_use is not set" in result.output
     assert SECRET not in result.output
     saved = json.loads(policy.POLICY_FILE.read_text(encoding="utf-8"))
     assert saved["entries"]["ledger-key"]["allow_tools"] == ["use_credential"]
@@ -279,11 +279,12 @@ def test_remove_ask_and_list(monkeypatch):
 def test_listing_the_mode_names_the_planned_flip_when_mcp_use_is_absent():
     listed = runner.invoke(app, ["policy", "tools"])
     assert listed.exit_code == 0, listed.output
-    assert "future release will default to enforce" in listed.output
+    assert "mcp_use: not set" in listed.output
+    assert "0.7.0 or later: only use_credential, browser_login and verify_api_key" in listed.output
     assert "psamvault policy mcp-use audit" in listed.output
     shown = runner.invoke(app, ["policy", "mcp-use"])
     assert shown.exit_code == 0, shown.output
-    assert "future release will default to enforce" in shown.output
+    assert "mcp_use: not set" in shown.output
 
 
 def test_an_explicit_audit_and_the_host_list_do_not_print_the_flip_notice():
@@ -291,10 +292,10 @@ def test_an_explicit_audit_and_the_host_list_do_not_print_the_flip_notice():
     listed = runner.invoke(app, ["policy", "tools"])
     assert listed.exit_code == 0, listed.output
     assert "mcp_use: audit" in listed.output
-    assert "future release" not in listed.output
+    assert "0.7.0" not in listed.output
     hosts = runner.invoke(app, ["policy", "hosts"])
     assert hosts.exit_code == 0, hosts.output
-    assert "future release" not in hosts.output
+    assert "0.7.0" not in hosts.output
 
 
 def test_mcp_use_audit_writes_the_missing_key_and_the_notice_stops(monkeypatch):
@@ -328,9 +329,9 @@ def test_mcp_use_audit_writes_the_missing_key_and_the_notice_stops(monkeypatch):
 
     shown = runner.invoke(app, ["policy", "mcp-use"])
     assert shown.exit_code == 0, shown.output
-    assert "future release" not in shown.output
+    assert "0.7.0" not in shown.output
     listed = runner.invoke(app, ["policy", "tools"])
-    assert "future release" not in listed.output
+    assert "0.7.0" not in listed.output
 
 
 def test_mcp_use_audit_when_the_key_is_already_audit_leaves_the_file(monkeypatch):
@@ -371,11 +372,11 @@ def test_an_agent_may_list_tools_and_the_mode(monkeypatch):
     listed = runner.invoke(app, ["policy", "tools"])
     assert listed.exit_code == 0, listed.output
     assert "use_credential" in listed.output
-    assert "mcp_use: audit" in listed.output
+    assert "mcp_use: not set" in listed.output
     shown = runner.invoke(app, ["policy", "mcp-use"])
     assert shown.exit_code == 0, shown.output
     assert "audit" in shown.output
-    assert "not refused" in shown.output
+    assert "before 0.7.0: every tool may" in shown.output
     assert audit.read(audit.AUDIT_FILE) == []
 
 
