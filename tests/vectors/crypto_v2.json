@@ -1,5 +1,5 @@
 {
-  "about": "Shared by psamvault-cli, psamvault-mcp and the server's tests. Computed apart from the code it checks. Change it in all of them or in none.",
+  "about": "Shared by psamvault-cli and psamvault-mcp. Computed apart from the code it checks. Change it in both or in neither.",
   "pepper": "5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f5f",
   "kdf_salt": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
   "vek": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",

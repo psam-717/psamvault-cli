@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from cryptography.exceptions import InvalidTag
 
 import api_client
+import config
 import crypto
 import crypto_v2
 import entries
@@ -140,6 +141,8 @@ def confirm_password(session: dict, password: str) -> tuple[bytes, str | None]:
 
     The auth key is None on version 1, where the server does not ask for the login again.
     """
+    # The pepper is in the keychain, and a command that never needed it has not loaded it.
+    config.load_config()
     if entries.on_v2(session):
         keys = crypto_v2.login_keys(password, session["kdf_salt"])
         return (

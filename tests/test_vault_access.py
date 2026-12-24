@@ -3,6 +3,7 @@
 import httpx
 import pytest
 
+import config
 import crypto
 import session
 import vault_access
@@ -113,6 +114,23 @@ def test_accounts_are_remembered_per_server_without_their_names(server, monkeypa
     monkeypatch.setenv("PSAMVAULT_API_URL", "https://another.example")
     assert not session.has_used_v2("psam")
     monkeypatch.undo()
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_confirming_the_password_loads_the_pepper_from_the_keychain(server, monkeypatch, tmp_path, version):
+    """``psamvault configure`` leaves it only there."""
+    pepper = "c" * 64
+    monkeypatch.setenv("PSAMVAULT_PEPPER", pepper)
+    server.add_user("psam", PASSWORD, version=version)
+    with monkeypatch.context() as old:
+        old.setattr(vault_access, "_upgrade", lambda _u, _p, _m, signed_in: signed_in)
+        vault_access.sign_in("psam", PASSWORD).save()
+    monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config.env")
+    monkeypatch.setattr(config.keyring, "get_password", lambda *_: pepper)
+    monkeypatch.delenv("PSAMVAULT_PEPPER")
+
+    vek, _auth_key = vault_access.confirm_password(session.load_session(), PASSWORD)
+    assert vek == TEST_VEK
 
 
 def test_a_vault_key_the_password_cannot_open_is_reported(server):
