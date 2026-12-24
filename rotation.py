@@ -67,18 +67,22 @@ class Rotated:
     saved: bool
 
 
-def _tokens() -> tuple[str, str]:
+def _tokens(session: dict) -> tuple[str, str]:
     """The newest tokens. A request may have renewed them, and the old refresh token is dead then."""
     now = load_session()
+    if now["vek"] != session["vek"]:
+        raise PsamVaultError(
+            "Another psamvault on this machine changed the login just now", hint="Run this again"
+        )
     return now["access_token"], now["refresh_token"]
 
 
 def read_vault(session: dict) -> list[Entry]:
     """Every entry, decrypted. Raises UnreadableEntries with the names of those that do not open."""
     rows = {
-        VAULT: api_client.export_vault(*_tokens()),
-        API_KEY: api_client.export_api_keys(*_tokens()),
-        NOTE: api_client.export_notes(*_tokens()),
+        VAULT: api_client.export_vault(*_tokens(session)),
+        API_KEY: api_client.export_api_keys(*_tokens(session)),
+        NOTE: api_client.export_notes(*_tokens(session)),
     }
     found, unreadable = [], []
     for kind, (_list, name_field) in _LISTS.items():
@@ -141,11 +145,11 @@ def prepare(
     return Prepared(username, body, vek, codes, kit_fields)
 
 
-def swap(prepared: Prepared, password: str) -> Rotated:
+def swap(session: dict, prepared: Prepared, password: str) -> Rotated:
     """Send the request and save the new session. An error means that the key was not replaced, or
     says that this is not certain. Once it was replaced this returns, because the codes in
     ``prepared`` are the only copy."""
-    tokens = _tokens()
+    tokens = _tokens(session)
     try:
         result = api_client.rotate_vault_key(*tokens, prepared.body)
     except NotFoundError as exc:
@@ -155,11 +159,25 @@ def swap(prepared: Prepared, password: str) -> Rotated:
     except ApiError as exc:
         if type(exc) not in (NetworkError, ApiError):
             raise  # the server said no
-        return _find_out(prepared, password, exc)
+        return _find_out(session, prepared, password, exc)
     except ValueError as exc:  # an answer that is not JSON
-        return _find_out(prepared, password, exc)
+        return _find_out(session, prepared, password, exc)
+    if not _confirms(result, prepared):
+        return _find_out(
+            session, prepared, password, PsamVaultError("The server's answer was not a new login")
+        )
     saved = _save(vault_access.SignIn(result, prepared.vek, prepared.body["auth_key"]))
     return Rotated(result.get("slot_id"), result.get("revoked_slots"), saved)
+
+
+def _confirms(result: object, prepared: Prepared) -> bool:
+    """Whether this is a login that holds the new key, and not just any answer with status 200."""
+    return (
+        isinstance(result, dict)
+        and {"access_token", "refresh_token", "kdf_salt"} <= result.keys()
+        and result.get("encrypted_vek") == prepared.body["new_encrypted_vek"]
+        and result.get("vek_iv") == prepared.body["new_vek_iv"]
+    )
 
 
 def _save(new: vault_access.SignIn) -> bool:
@@ -171,7 +189,7 @@ def _save(new: vault_access.SignIn) -> bool:
         return False
 
 
-def _find_out(prepared: Prepared, password: str, lost: Exception) -> Rotated:
+def _find_out(session: dict, prepared: Prepared, password: str, lost: Exception) -> Rotated:
     """The answer was lost, which does not say whether the server did it. The key it holds does.
 
     The server may still be busy with it, and hanging up does not stop that. So the session that sent
@@ -180,7 +198,7 @@ def _find_out(prepared: Prepared, password: str, lost: Exception) -> Rotated:
     """
     still_open: Exception | None = None
     try:
-        api_client.logout(*_tokens())
+        api_client.logout(*_tokens(session))
     except SessionExpiredError:
         pass  # the rotation ended it already, or it is over for good
     except Exception as exc:  # pylint: disable=broad-exception-caught  # the keychain's, too

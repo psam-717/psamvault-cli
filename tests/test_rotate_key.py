@@ -8,8 +8,9 @@ import pytest
 
 import crypto_v2
 import keychain
+import rotation
 import session
-from errors import SessionExpiredError
+from errors import PsamVaultError, SessionExpiredError
 from tests.conftest import TEST_VEK
 from tests.test_encryption_v2_commands import PASSPHRASE, PASSWORD, log_in, quiet, run  # noqa: F401
 import vault_access
@@ -266,12 +267,34 @@ def _keychain_gone(**_values):
     raise keychain.KeychainUnavailable("The OS keychain is locked")
 
 
-def test_an_answer_that_cannot_be_read_is_looked_up(server, user, tmp_path, monkeypatch):
+UNREADABLE = [
+    httpx.Response(200, text="<html>"), httpx.Response(200, json={"detail": "ok"}),
+    httpx.Response(200, json=["ok"]),
+]
+
+
+@pytest.mark.parametrize("answer", UNREADABLE)
+def test_an_odd_answer_is_not_taken_for_a_yes(server, user, tmp_path, answer):
+    server.fail["/auth/rotate-key"] = answer
+    output = rotate(tmp_path, code=1)
+    assert "YOUR RECOVERY CODES" not in output and "still has the old vault key" in output
+    assert_vault_reads()
+
+
+def test_a_login_changed_by_another_psamvault_stops_it(server, user):
+    before = session.load_session()
+    session.save_session(**{**before, "vek": "11" * 32})
+    with pytest.raises(PsamVaultError, match="changed the login just now"):
+        rotation.read_vault(before)
+
+
+@pytest.mark.parametrize("answer", UNREADABLE)
+def test_an_answer_that_cannot_be_read_is_looked_up(server, user, tmp_path, monkeypatch, answer):
     real = server.handle
 
     def garbled(method, url, **kwargs):
-        answer = real(method, url, **kwargs)
-        return httpx.Response(200, text="<html>") if url.endswith("/auth/rotate-key") else answer
+        right = real(method, url, **kwargs)
+        return answer if url.endswith("/auth/rotate-key") else right
 
     monkeypatch.setattr(server, "handle", garbled)
     assert "YOUR RECOVERY CODES" in rotate(tmp_path)

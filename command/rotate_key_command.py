@@ -115,7 +115,7 @@ def _rotate(session: dict, vault: list[rotation.Entry], out: Optional[Path]) -> 
         typer.echo("\n  Error: that login password is not correct. Nothing was changed.\n", err=True)
         raise typer.Exit(code=1)  # pylint: disable=raise-missing-from
     with Spinner("Replacing the vault key"):
-        done = rotation.swap(prepared, password)
+        done = rotation.swap(session, prepared, password)
 
     # The codes first. They exist nowhere else, and everything after this can be done again.
     typer.echo(f"\n  ✓ Your vault key was replaced. {_counts(vault)} re-encrypted.")
