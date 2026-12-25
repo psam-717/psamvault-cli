@@ -2,6 +2,9 @@
 
 Thank you for your interest in contributing! This guide will get you set up locally and explain how to submit changes.
 
+AI agents working on this repository (releases, issues, pull requests) follow
+[AGENT_WORKFLOW.md](AGENT_WORKFLOW.md).
+
 ---
 
 ## Prerequisites
