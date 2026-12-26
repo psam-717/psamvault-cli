@@ -10,6 +10,7 @@ import typer
 from cryptography.exceptions import InvalidTag
 
 import api_client
+import policy_cleanup
 import reveal_gate
 from api_key_names import parse_api_key_name, prepare_list_items
 from api_key_view import print_api_key_groups, rows_with_notes
@@ -586,7 +587,11 @@ def delete(
             print_error(exc)
             raise typer.Exit(code=1)
     
-    typer.echo(f" Entry for '{site}' deleted.\n")
+    typer.echo(f" Entry for '{site}' deleted.")
+    note = policy_cleanup.after_delete(site, "delete")
+    if note:
+        typer.echo(f" {note}")
+    typer.echo("")
     
 
 # The old floor. A password shorter than this is refused even when fewer

@@ -279,7 +279,7 @@ Forensics for the reveal guardrail, one JSONL row per decision, `0600`, rotated 
 | Field | Meaning |
 |---|---|
 | `ts` | UTC timestamp of the decision, `YYYY-MM-DDTHH:MM:SSZ` |
-| `command` | The gated action: `get`, `ak-get`, `note-get`, `export --plaintext`, `generate`, `generate-codes`, `restore-codes`, `approve`, `policy allow-host`, `policy remove-host`, `policy allow-tool`, `policy remove-tool`, `policy ask-each-time`, `policy mcp-use`, `policy mode <mode>`, or `mcp <tool>` for a use |
+| `command` | The gated action: `get`, `ak-get`, `note-get`, `export --plaintext`, `generate`, `generate-codes`, `restore-codes`, `approve`, `policy allow-host`, `policy remove-host`, `policy allow-tool`, `policy remove-tool`, `policy ask-each-time`, `policy mcp-use`, `policy mode <mode>`, `delete` or `ak-delete` when deleting the entry removed its rules, or `mcp <tool>` for a use |
 | `entry` | The entry the reveal, the destination change, or the MCP use was for, or `null` for a whole-vault dump, a mode change, recovery codes (`generate-codes`, `restore-codes`), or `generate` with no `--save` |
 | `host` | Present on a destination grant or removal: the hostname, never a secret. Omitted on reveal rows and on MCP-use rows |
 | `tool` | Present when the row is about an MCP tool: the tool name. Omitted on reveal rows |
@@ -290,7 +290,7 @@ Forensics for the reveal guardrail, one JSONL row per decision, `0600`, rotated 
 | `signals` | The evidence that matched, e.g. `marker:AI_AGENT=hermes-agent`, `explicit:PSAMVAULT_AGENT`, `env:CI`, or an ancestry match. `[]` on an MCP-use row |
 | `tty` | Whether both stdin and stdout were terminals. `false` on an MCP-use row |
 | `pid`, `ppid` | The process and its parent, for correlating a denial with the thing that asked. The MCP writes its own |
-| `decision` | `allow`, `deny`, `approved` (an agent's reveal consumed a token), `minted` (a human authorised one), `granted` (a host or a tool was added), `revoked` (one was removed), or `set` (the ask flag or `mcp_use` changed) |
+| `decision` | `allow`, `deny`, `approved` (an agent's reveal consumed a token), `minted` (a human authorised one), `granted` (a host or a tool was added), `revoked` (one was removed, or all rules of a deleted entry), or `set` (the ask flag or `mcp_use` changed) |
 | `token_id` | The approval token involved, or `null` |
 | `policy` | The effective `reveal` mode at the time. `null` on an MCP-use row, which records the mode in `mcp_use` instead |
 

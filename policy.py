@@ -427,6 +427,34 @@ def write_document(data: dict, path: Path | None = None) -> None:
         pass
 
 
+def _is_name(value: object, name: str) -> bool:
+    return isinstance(value, str) and value.strip().casefold() == name.strip().casefold()
+
+
+def names_entry(data: dict, name: str) -> bool:
+    """Does the file have rules for exactly this name, or let an agent reveal it?"""
+    entries, reveal = data.get("entries"), data.get("allow_entries")
+    return (isinstance(entries, dict) and any(_is_name(key, name) for key in entries)) or (
+        isinstance(reveal, list) and any(_is_name(item, name) for item in reveal)
+    )
+
+
+def forget_entry(name: str, path: Path | None = None) -> bool:
+    """Remove every rule for this name. False when there was none, and then nothing is written.
+
+    Only the exact name, in any case. Rules for a project key's leaf also cover other keys.
+    """
+    data = read_document(path)
+    if not names_entry(data, name):
+        return False
+    if isinstance(data.get("entries"), dict):
+        data["entries"] = {key: spec for key, spec in data["entries"].items() if not _is_name(key, name)}
+    if isinstance(data.get("allow_entries"), list):
+        data["allow_entries"] = [item for item in data["allow_entries"] if not _is_name(item, name)]
+    write_document(data, path)
+    return True
+
+
 def entry_spec(data: dict, name: str, *, create: bool) -> tuple[str | None, dict | None, list | None]:
     """Return ``(key, spec, allow_hosts)`` or raise when the shape cannot be edited."""
     entries = data.get("entries", {})

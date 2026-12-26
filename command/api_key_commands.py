@@ -8,6 +8,7 @@ import typer
 from cryptography.exceptions import InvalidTag
  
 import api_client
+import policy_cleanup
 import reveal_gate
 from api_key_names import (
     AmbiguousApiKeyName,
@@ -445,4 +446,8 @@ def ak_delete(
         )
     name = stored
  
-    typer.echo(f" API key '{name}' deleted.\n")
+    typer.echo(f" API key '{name}' deleted.")
+    note = policy_cleanup.after_delete(name, "ak-delete")
+    if note:
+        typer.echo(f" {note}")
+    typer.echo("")
