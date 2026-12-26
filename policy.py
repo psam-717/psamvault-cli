@@ -34,7 +34,8 @@ the vault unusable, and failing open silently would hide a misconfiguration.
 secrets an agent may *reveal*. ``entries.<name>.allow_hosts`` names hosts a
 stored secret may be *sent* to. ``entries.<name>.allow_tools`` names MCP tools
 that may *use* it, and ``mcp_use`` says whether an unlisted tool is refused
-(``audit`` until a human sets ``enforce``). The MCP reads these and does not
+(``audit`` until a human sets ``enforce``). ``entries.<name>.mcp_use`` is the
+same switch for one entry. The MCP reads these and does not
 write them. Loading validates hosts and tools and records a warning for a bad
 one. It does not rewrite the file, so a hand-edited list and every other key
 survive.
@@ -98,6 +99,10 @@ class Policy:
     # Explicit ask_each_time values. Absent key means false and is not stored
     # here. A non-boolean is false, with a warning.
     entry_ask: dict[str, bool] = field(default_factory=dict)
+    # ``entries.<name>.mcp_use``: a mode for one entry, instead of ``mcp_use``.
+    # Absent key means the entry follows ``mcp_use``. An unknown value is enforce,
+    # with a warning: a human meant to treat this entry differently.
+    entry_modes: dict[str, str] = field(default_factory=dict)
     # Files the MCP export tools may write besides the agent host's own.
     export_paths: list[str] = field(default_factory=list)
     # ``run_with_credential.allow_shell``. Only JSON true counts.
@@ -304,6 +309,13 @@ def _load_entry_tools(policy: Policy, name: str, spec: dict) -> None:
                 if verdict.normalized not in accepted:
                     accepted.append(verdict.normalized)
             policy.entry_tools[name] = accepted
+
+    if spec.get("mcp_use") is not None:
+        mode = spec["mcp_use"]
+        if not isinstance(mode, str) or mode not in mcp_use.MODES:
+            policy.warnings.append(f"entries[{name!r}].mcp_use: unknown mode {mode!r} — using enforce")
+            mode = mcp_use.MODE_ENFORCE
+        policy.entry_modes[name] = mode
 
     if "ask_each_time" not in spec or spec.get("ask_each_time") is None:
         return
@@ -588,6 +600,30 @@ def set_mcp_use(mode: str, path: Path | None = None) -> tuple[str, bool]:
     return mode, True
 
 
+def set_entry_modes(names: list[str], mode: str | None, path: Path | None = None) -> list[str]:
+    """Set ``mcp_use`` for each entry, or remove it when ``mode`` is None. One write.
+
+    Returns the policy keys that changed. The file is not written when none did.
+    """
+    if mode is not None and mode not in mcp_use.MODES:
+        raise McpUseRejected(f"{mode!r} is not an mcp_use mode. Use audit, enforce, or off.")
+    target = Path(path) if path is not None else POLICY_FILE
+    data = read_document(target)
+    changed: list[str] = []
+    for name in names:
+        key, spec, _hosts = entry_spec(data, name, create=mode is not None)
+        if key is None or spec is None or spec.get("mcp_use") == mode:
+            continue
+        if mode is None:
+            del spec["mcp_use"]
+        else:
+            spec["mcp_use"] = mode
+        changed.append(key)
+    if changed:
+        write_document(data, target)
+    return changed
+
+
 def same_file(left: str, right: str) -> bool:
     """One file, however it is spelled: ``~``, ``..``, a link, or Windows case."""
     def real(value: str) -> str:
@@ -720,6 +756,43 @@ def mcp_use_notice(loaded: Policy) -> str | None:
     return mcp_use.absent_default_notice(implicit=loaded.mcp_use_implicit)
 
 
+def entry_mode(loaded: Policy, entry: str) -> str | None:
+    """The mode a human set for this entry alone, or None when it follows ``mcp_use``.
+
+    A policy key with the entry's own name wins over one that is only its leaf. A bare
+    name can also be looked up as ``project/.env/KEY``, so a policy key ending in it
+    counts too, but only to refuse more: otherwise leaving the project out of the name
+    would get around ``enforce``.
+    """
+    text = (entry or "").strip().casefold()
+    leaf = text.rsplit("/", 1)[-1].strip()
+    own, by_leaf, longer = [], [], []
+    for name, mode in loaded.entry_modes.items():
+        key = name.strip().casefold()
+        if key == text:
+            own.append(mode)
+        elif key == leaf:
+            by_leaf.append(mode)
+        elif key.rsplit("/", 1)[-1].strip() == text:
+            longer.append(mode)
+    found = own or by_leaf
+    if mcp_use.MODE_ENFORCE in found + longer:
+        return mcp_use.MODE_ENFORCE
+    if mcp_use.MODE_AUDIT in found:
+        return mcp_use.MODE_AUDIT
+    return mcp_use.MODE_OFF if found else None
+
+
+def entry_tools(loaded: Policy, entry: str) -> list[str]:
+    """Every tool listed for this entry, under its own name or its leaf."""
+    wanted = mcp_entry_names(entry)
+    tools: list[str] = []
+    for name, listed in loaded.entry_tools.items():
+        if name.strip().casefold() in wanted:
+            tools += [item for item in listed if item not in tools]
+    return tools
+
+
 def mcp_plan(loaded: Policy, entry: str, tool: str) -> mcp_use.McpPlan:
     """The decision the MCP should make for one use of one entry, before elicitation.
 
@@ -727,27 +800,24 @@ def mcp_plan(loaded: Policy, entry: str, tool: str) -> mcp_use.McpPlan:
     contributes. Tool lists are unioned. ``ask`` is true only under
     ``enforce`` when a match has ``ask_each_time`` and the use is allowed.
     ``notice`` is set when ``mcp_use`` was absent. That is the same name rule
-    as ``allow_hosts``.
+    as ``allow_hosts``. :func:`entry_mode` replaces ``mcp_use`` when it has one.
     """
     wanted = mcp_entry_names(entry)
-    tools: list[str] = []
+    tools = entry_tools(loaded, entry)
+    own_mode = entry_mode(loaded, entry)
+    mode = own_mode or loaded.mcp_use
     flag = False
-    for name, listed in loaded.entry_tools.items():
-        if name.strip().casefold() in wanted:
-            for item in listed:
-                if item not in tools:
-                    tools.append(item)
     for name, enabled in loaded.entry_ask.items():
         if name.strip().casefold() in wanted and enabled:
             flag = True
-    decision, reason = mcp_use.decide(loaded.mcp_use, tools, tool)
-    ask = mcp_use.should_ask(loaded.mcp_use, decision, ask_each_time=flag)
+    decision, reason = mcp_use.decide(mode, tools, tool)
+    ask = mcp_use.should_ask(mode, decision, ask_each_time=flag)
     return mcp_use.McpPlan(
         decision=decision,
         reason=reason,
         ask=ask,
-        mcp_use=loaded.mcp_use,
-        notice=mcp_use_notice(loaded),
+        mcp_use=mode,
+        notice=None if own_mode else mcp_use_notice(loaded),
     )
 
 

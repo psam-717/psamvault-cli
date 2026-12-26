@@ -123,7 +123,8 @@ These are not psamvault settings — psamvault only reads them, to work out who 
     "github.com": {
       "allow_hosts": ["*.ghcr.io"],
       "allow_tools": ["browser_login"],
-      "ask_each_time": true
+      "ask_each_time": true,
+      "mcp_use": "enforce"
     }
   }
 }
@@ -142,6 +143,7 @@ These are not psamvault settings — psamvault only reads them, to work out who 
 | `entries.<name>.allow_hosts` | list of strings | absent | Hosts that entry's secret may also be sent to. One hostname, or a leading `*.` for that domain and its subdomains |
 | `entries.<name>.allow_tools` | list of strings | absent | MCP tools that may use this entry once `mcp_use` is `"enforce"`. A tool name, compared case-insensitively |
 | `entries.<name>.ask_each_time` | boolean | `false` when the key is absent | When `true` and `mcp_use` is `"enforce"`, psamvault-mcp asks in chat before an allowed use. `"audit"` and `"off"` never ask. Only JSON `true` counts. The CLI stores the flag and does not ask |
+| `entries.<name>.mcp_use` | string | absent | `"audit"`, `"enforce"` or `"off"` for this entry only, instead of the top-level `mcp_use`. Absent or JSON `null` means the entry follows the top-level mode. Read by psamvault-mcp 0.7.0 and later; earlier versions ignore it |
 
 `allow_entries`, `allow_hosts` and `allow_tools` answer three different questions. `allow_entries` lets an agent print one secret. `allow_hosts` lets psamvault-mcp send that secret to a host that is not already the entry's own site or service. `allow_tools` names which MCP tool may use the secret at all. Granting a host does not grant a tool. Granting a tool does not reveal the secret and does not make a foreign host legal.
 
@@ -165,6 +167,16 @@ An explicit `"mcp_use": "audit"` does not print it. `psamvault policy hosts` doe
 An unrecognised value is treated as `"audit"` and `psamvault policy tools` prints a warning. That is a different warning from the absent-key notice, and it does not repeat the planned-flip sentence. Treating a typo as `"enforce"` would refuse every tool. Granting a tool does not write `mcp_use`.
 
 `"audit"` is the grace mode: every use is recorded, and nothing that works today stops working. The in-chat question does not run in this mode, even if `ask_each_time` is true. Run [`psamvault policy mcp-use enforce`](commands.md#psamvault-policy-mcp-use) when you want an unlisted tool refused and, for a listed tool, the in-chat question. That command tells you when no entry lists a tool, which would refuse every use. Run `psamvault policy mcp-use audit` when you want every tool to stay allowed with psamvault-mcp 0.7.0 and later. If the key is absent, that command writes `"mcp_use": "audit"` after you confirm. The notice stops because the key is no longer missing. If the key is already `"audit"`, the command says so and leaves the file as it was. Loading the file still does not write the key. An agent cannot run the set.
+
+#### A mode for one entry
+
+`entries.<name>.mcp_use` replaces the top-level mode for that entry, so you can keep `"audit"` for the vault and refuse unlisted uses of a few keys. Set it with [`psamvault policy entry-mcp-use`](commands.md#psamvault-policy-entry-mcp-use), for 1 to 3 entries at a time. It needs psamvault-mcp 0.7.0 or later.
+
+- It covers everything `mcp_use` decides for the entry: tools, `ask_each_time`, hosts, and the files an export may write. The shell setting stays one setting for the vault.
+- `"enforce"` on an entry allows only the tools listed for it. The three tools that an unset top-level mode allows are not added.
+- `"audit"` or `"off"` on an entry applies even when the top-level mode is `"enforce"` or not set.
+- An unknown value is `"enforce"`, with a warning. Only that entry is affected.
+- A policy key that is the entry's own name wins over one that is only the leaf after the last `/`. If an agent asks for `KEY` without its project, a mode set on `project/.env/KEY` still counts when it is `"enforce"`. Otherwise leaving the project out would get around it. A looser mode does not carry over that way: use the full name.
 
 ### allow_tools
 
@@ -194,6 +206,7 @@ psamvault-mcp is a separate package and does not import the CLI. It reads the sa
 * `ask_each_time`: JSON `true` only. Anything else, including a missing key, is false.
 * Decision, before any in-chat question, from `mcp_use` and whether the tool is in the list: the table above. `"off"` does not look at the list.
 * Ask only when `mcp_use` is `"enforce"`, that decision is allow, and `ask_each_time` is true. `"audit"` and `"off"` set `ask` to false and do not prompt, even when the flag is true. A yes keeps the decision. A no becomes deny, reason `ask-declined`. A prompt that does not complete becomes deny, reason `ask-unanswered`. A decision that is already deny is not asked.
+* From 0.7.0, `entries.<name>.mcp_use` replaces `mcp_use` in the two rules above, [as described here](#a-mode-for-one-entry). The audit row records the mode that was used.
 * When `mcp_use` is absent, the decision's `notice` is the planned-flip sentence above. When the key is an explicit `"audit"`, `"enforce"` or `"off"`, `notice` is null. A missing file counts as absent.
 * Discovery tools skip this check. They do not write an MCP-use row.
 * Then append one audit row, allowed or denied. A failure to write the row must not fail the tool.
@@ -239,6 +252,7 @@ What a bad file does, precisely:
 | `allow_hosts` value the MCP would ignore, or that cannot take effect | Reported, naming the value. Other hosts on that entry are kept. The file is not rewritten |
 | `mcp_use` absent or JSON `null` | `"audit"`, no warning |
 | `mcp_use` not `audit`, `enforce` or `off` | `"audit"`, with a warning naming the value. The file is not rewritten |
+| `entries.<name>.mcp_use` not `audit`, `enforce` or `off` | `"enforce"` for that entry, with a warning naming the value |
 | `entries.<name>.allow_tools` not a list | Ignored (no tool allowed), with a warning naming the entry |
 | `allow_tools` token that is not a tool name | Reported, and not treated as allowed. Other tools on that entry are kept |
 | `allow_tools` name that is not a tool that decrypts a secret | Kept, so a hand-edited future name still matches, and reported |
@@ -261,12 +275,12 @@ Forensics for the reveal guardrail, one JSONL row per decision, `0600`, rotated 
 | Field | Meaning |
 |---|---|
 | `ts` | UTC timestamp of the decision, `YYYY-MM-DDTHH:MM:SSZ` |
-| `command` | The gated action: `get`, `ak-get`, `note-get`, `export --plaintext`, `generate`, `generate-codes`, `restore-codes`, `approve`, `policy allow-host`, `policy remove-host`, `policy allow-tool`, `policy remove-tool`, `policy ask-each-time`, `policy mcp-use`, or `mcp <tool>` for a use |
+| `command` | The gated action: `get`, `ak-get`, `note-get`, `export --plaintext`, `generate`, `generate-codes`, `restore-codes`, `approve`, `policy allow-host`, `policy remove-host`, `policy allow-tool`, `policy remove-tool`, `policy ask-each-time`, `policy mcp-use`, `policy entry-mcp-use <mode>`, or `mcp <tool>` for a use |
 | `entry` | The entry the reveal, the destination change, or the MCP use was for, or `null` for a whole-vault dump, a mode change, recovery codes (`generate-codes`, `restore-codes`), or `generate` with no `--save` |
 | `host` | Present on a destination grant or removal: the hostname, never a secret. Omitted on reveal rows and on MCP-use rows |
 | `tool` | Present when the row is about an MCP tool: the tool name. Omitted on reveal rows |
 | `reason` | Present on an MCP use: one of `listed`, `not-listed`, `starter`, `mcp-use-off`, `ask-declined`, `ask-unanswered`. Never a sentence |
-| `mcp_use` | Present on an MCP use, and on `policy mcp-use`: the mode (`audit`, `enforce`, `off`) |
+| `mcp_use` | Present on an MCP use, and on `policy mcp-use` and `policy entry-mcp-use`: the mode (`audit`, `enforce`, `off`) |
 | `ask` | Present on an MCP use, and on `policy ask-each-time`: whether `ask_each_time` applied (`true` or `false`) |
 | `caller` | The verdict: `human`, `uncertain`, `agent`, or `mcp` for a row the MCP server appends |
 | `signals` | The evidence that matched, e.g. `marker:AI_AGENT=hermes-agent`, `explicit:PSAMVAULT_AGENT`, `env:CI`, or an ancestry match. `[]` on an MCP-use row |
