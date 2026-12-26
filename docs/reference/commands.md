@@ -1104,15 +1104,15 @@ With no mode, this prints the effective mode and what it does. An agent may run 
 
 **What it is not for:** granting a tool, revealing a secret, or a silent migration. Nothing rewrites an old file to `enforce` on upgrade. An agent must not set it.
 
-### psamvault policy entry-mcp-use
+### psamvault policy mode
 
 Give 1 to 3 entries their own mode. The rest of the vault keeps following `psamvault policy mcp-use`.
 
 ```bash
-psamvault policy entry-mcp-use enforce ledger-key
-psamvault policy entry-mcp-use enforce ledger-key github.com pypi
-psamvault policy entry-mcp-use inherit ledger-key
-pv policy entry-mcp-use enforce ledger-key
+psamvault policy mode enforce ledger-key
+psamvault policy mode enforce ledger-key github.com pypi
+psamvault policy mode inherit ledger-key
+pv policy mode enforce ledger-key
 ```
 
 | Argument | What it does |
@@ -1244,7 +1244,7 @@ Every command in this reference is also reachable through its group:
 | `psamvault note` | `add`, `get`, `list`, `update`, `delete` |
 | `psamvault changelog` | `latest`, `all`, `show` |
 | `psamvault backup` | `create`, `verify`, `status`, `rotate`, `revoke`, `restore` |
-| `psamvault policy` | `allow-host`, `remove-host`, `hosts`, `allow-tool`, `remove-tool`, `tools`, `ask-each-time`, `mcp-use`, `entry-mcp-use`, `allow-path`, `remove-path`, `paths`, `allow-shell` |
+| `psamvault policy` | `allow-host`, `remove-host`, `hosts`, `allow-tool`, `remove-tool`, `tools`, `ask-each-time`, `mcp-use`, `mode`, `allow-path`, `remove-path`, `paths`, `allow-shell` |
 
 `export`, `import`, `uninstall`, `upgrade`, `restore`, `approve` and `dashboard` are root-level commands with no group of their own; `psamvault backup restore` is the one grouped alias for `psamvault restore`. The policy commands exist only under `psamvault policy`.
 

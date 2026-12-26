@@ -1,4 +1,4 @@
-"""psamvault policy entry-mcp-use — a mode for 1 to 3 entries.
+"""psamvault policy mode — a mode for 1 to 3 entries.
 
 The vault's own mode stays as it is. psamvault-mcp has the same ``entry_mode``.
 """
@@ -24,7 +24,7 @@ def human(monkeypatch):
 
 
 def run(*args):
-    return runner.invoke(app, ["policy", "entry-mcp-use", *args])
+    return runner.invoke(app, ["policy", "mode", *args])
 
 
 def write(body: dict) -> None:
@@ -55,8 +55,8 @@ def test_three_entries_are_set_and_the_rest_is_kept():
         },
     }
     rows = audit.read(audit.AUDIT_FILE)
-    assert [(row["entry"], row["decision"], row["mcp_use"]) for row in rows] == [
-        ("pypi", "set", "enforce"), ("github.com", "set", "enforce"), ("npm", "set", "enforce"),
+    assert [(row["command"], row["entry"], row["decision"], row["mcp_use"]) for row in rows] == [
+        ("policy mode enforce", name, "set", "enforce") for name in ("pypi", "github.com", "npm")
     ]
     listed = runner.invoke(app, ["policy", "tools", "npm"]).output
     assert "mcp_use: enforce (this entry only" in listed
@@ -69,6 +69,11 @@ def test_no_entry_or_more_than_three_changes_nothing(names):
     assert result.exit_code == 1, result.output
     assert "at least one entry" in result.output or "1 to 3" in " ".join(result.output.split())
     assert not policy.POLICY_FILE.exists()
+
+
+def test_without_an_entry_it_points_to_the_command_for_the_whole_vault():
+    assert "psamvault policy mcp-use enforce" in " ".join(run("enforce").output.split())
+    assert "mcp-use" not in run("inherit").output
 
 
 def test_one_name_written_twice_counts_once():
