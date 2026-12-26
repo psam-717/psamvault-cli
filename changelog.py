@@ -36,6 +36,11 @@ CHANGELOG: dict[str, list[str]] = {
         "Fixed: `psamvault list` and `site-list` show every site. They stopped at 50",
         "Fixed: `export` and `uninstall` name the entries they could not decrypt instead of skipping them",
     ],
+    "0.8.5": [
+        "Fixed: deleting a site or an API key now also removes its rules from policy.json: its tools, hosts,",
+        "       ask-each-time, own mode and reveal permission. They used to stay, and applied to the next",
+        "       entry saved under that name. Rules are kept when another entry still has the name",
+    ],
     "0.8.4": [
         "Fixed: on Windows, a command that prints a symbol such as `→` or `✓` stopped with a",
         "       UnicodeEncodeError when an agent, a pipe or a file read its output. Such output is now always",

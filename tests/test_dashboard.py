@@ -19,6 +19,7 @@ from cryptography.exceptions import InvalidTag
 from flask.testing import FlaskClient
 
 import api_client
+import policy
 import dashboard.cache as dash_cache
 from crypto import encrypt_api_key, encrypt_credentials
 from dashboard import create_app
@@ -432,6 +433,19 @@ def test_delete_updates_the_cached_list(client):
     _again, payload = _bootstrap(test_client)
     assert payload["entries"] == []
     assert calls["list_entries"] == 1
+
+
+@pytest.mark.parametrize("path, name", [("entries", "GitHub"), ("api-keys", "OpenAI")])
+def test_delete_removes_the_policy_rules(client, monkeypatch, path, name):
+    test_client, _calls, _gets, _stored = client
+    monkeypatch.setattr(api_client, "export_vault", lambda **kwargs: [])
+    monkeypatch.setattr(api_client, "list_api_key_entries", lambda **kwargs: {"entries": []})
+    policy.write_document({"entries": {name: {"allow_tools": ["use_credential"]}}})
+    _response, body = _bootstrap(test_client)
+    response = test_client.delete(f"/api/{path}/{name}", headers=_csrf(body))
+    assert response.status_code == 200, response.data
+    assert "removed" in response.get_json()["policy"]
+    assert policy.read_document() == {"entries": {}}
 
 
 def test_api_key_reveal_is_separate_from_the_list(client):

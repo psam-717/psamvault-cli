@@ -31,6 +31,7 @@ from dashboard.cache import (
     remember_api_keys,
     remember_entries,
 )
+import policy_cleanup
 import reveal_gate
 import session as session_store
 from entries import API_KEY, VAULT, open_row, seal
@@ -580,7 +581,7 @@ def entry_delete(site_name: str):
     except Exception as exc:
         return _from_exception(exc, "Failed to delete")
     remember_entries([item for item in (CACHE.entries or []) if item.get("site_name") != site_name])
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "policy": policy_cleanup.after_delete(site_name, "delete")})
 
 
 @bp.get("/api-keys/<path:name>")
@@ -726,4 +727,4 @@ def api_key_delete(name: str):
     except Exception as exc:
         return _from_exception(exc, "Failed to delete")
     remember_api_keys([item for item in (CACHE.api_keys or []) if item.get("name") != name])
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "policy": policy_cleanup.after_delete(name, "ak-delete")})
