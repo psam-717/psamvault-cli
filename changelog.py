@@ -12,6 +12,11 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.8.4": [
+        "Fixed: on Windows, a command that prints a symbol such as `→` or `✓` stopped with a",
+        "       UnicodeEncodeError when an agent, a pipe or a file read its output. Such output is now always",
+        "       UTF-8. A terminal is not affected",
+    ],
     "0.8.3": [
         "New:   `psamvault policy mode enforce <entry>` gives 1 to 3 entries their own mode, while the",
         "       rest of the vault keeps following `psamvault policy mcp-use`. `inherit` removes it again.",
