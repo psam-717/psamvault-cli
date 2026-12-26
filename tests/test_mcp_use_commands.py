@@ -48,7 +48,7 @@ def write_policy(path: Path, body: dict) -> None:
 def test_policy_group_lists_the_mcp_commands():
     result = runner.invoke(app, ["policy"])
     assert result.exit_code == 0, result.output
-    for name in ("allow-tool", "remove-tool", "tools", "ask-each-time", "mcp-use", "entry-mcp-use"):
+    for name in ("allow-tool", "remove-tool", "tools", "ask-each-time", "mcp-use", "mode inherit"):
         assert name in result.output
 
 

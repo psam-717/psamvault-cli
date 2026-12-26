@@ -71,8 +71,8 @@ psamvault policy — what psamvault-mcp may do with your secrets
   Mode: what happens to a tool you have not listed
     mcp-use                              show the mode
     mcp-use audit|enforce|off            set it for the whole vault
-    entry-mcp-use <mode> <entry>...      set it for 1 to 3 entries only
-    entry-mcp-use inherit <entry>...     let an entry follow the vault again
+    mode <mode> <entry>...               set it for 1 to 3 entries only
+    mode inherit <entry>...              let an entry follow the vault again
 
   Export files: where an export tool may write a key
     allow-path <file>                    allow one file
@@ -86,7 +86,7 @@ psamvault policy — what psamvault-mcp may do with your secrets
   Examples
     psamvault policy allow-host ledger-key api.ledger.example
     psamvault policy allow-tool ledger-key use_credential
-    psamvault policy entry-mcp-use enforce ledger-key github.com
+    psamvault policy mode enforce ledger-key github.com
 
   Good to know
     • Only you can change these settings. An agent can list them.
@@ -663,7 +663,7 @@ def _print_mode_help() -> None:
         ("psamvault policy mcp-use off", "ignore the lists, still record each use"),
     ])
     _commands("Set it for 1 to 3 entries only", [
-        ("psamvault policy entry-mcp-use enforce <entry>...", "the other entries stay as they are"),
+        ("psamvault policy mode enforce <entry>...", "the other entries stay as they are"),
     ])
     typer.echo("")
 
@@ -831,8 +831,8 @@ MAX_ENTRIES = 3
 _INHERIT = "inherit"
 
 
-@app.command("entry-mcp-use")
-def entry_mcp_use(
+@app.command("mode")
+def entry_mode_command(
     mode: str = typer.Argument(..., help="audit, enforce, off, or inherit to remove the entry's own mode"),
     entries: Optional[list[str]] = typer.Argument(
         None, help="1 to 3 vault entry names. inherit takes any number."
@@ -843,9 +843,9 @@ def entry_mcp_use(
 
     \b
     Examples:
-        psamvault policy entry-mcp-use enforce ledger-key
-        psamvault policy entry-mcp-use enforce ledger-key github.com pypi
-        psamvault policy entry-mcp-use inherit ledger-key
+        psamvault policy mode enforce ledger-key
+        psamvault policy mode enforce ledger-key github.com pypi
+        psamvault policy mode inherit ledger-key
 
     \b
     The other entries keep following psamvault policy mcp-use. The mode covers
@@ -864,15 +864,16 @@ def entry_mcp_use(
             names.append(name)
     if not names:
         _fail(policy.McpUseRejected(
-            f"Name at least one entry, for example: psamvault policy entry-mcp-use {wanted} ledger-key"
+            f"Name at least one entry, for example: psamvault policy mode {wanted} ledger-key. Nothing was changed."
+            + ("" if wanted == _INHERIT else f" For the whole vault, use psamvault policy mcp-use {wanted}.")
         ))
     if wanted != _INHERIT and len(names) > MAX_ENTRIES:
         _fail(policy.McpUseRejected(
             f"That is {len(names)} entries, and one change takes 1 to {MAX_ENTRIES}. Nothing was changed. "
             "To change every entry, use psamvault policy mcp-use."
         ))
-    caller_verdict = _refuse_agent("entry-mcp-use", ", ".join(names))
-    _require_terminal("entry-mcp-use")
+    caller_verdict = _refuse_agent("mode", ", ".join(names))
+    _require_terminal("mode")
 
     value = None if wanted == _INHERIT else wanted
     try:
@@ -923,7 +924,7 @@ def entry_mcp_use(
         _fail(exc)
         return
     for key in changed:
-        _record(f"entry-mcp-use {wanted}", audit.DECISION_SET, caller_verdict, key, mcp_mode=value)
+        _record(f"mode {wanted}", audit.DECISION_SET, caller_verdict, key, mcp_mode=value)
     typer.echo(f"  ✓ {', '.join(changed)}: " + ("follows the vault's mode." if value is None else f"mcp_use is {value}."))
     if value is not None:
         typer.echo("  → Needs psamvault-mcp 0.7.0 or later. Earlier versions ignore a mode set for one entry.")
