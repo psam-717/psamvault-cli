@@ -16,6 +16,7 @@ from config import CONFIG_DIR, CONFIG_FILE, is_configured
 from crypto import (
     decrypt_api_key,
     decrypt_credentials,
+    decrypt_note,
     export_encrypt,
 )
 from session import (
@@ -130,8 +131,8 @@ def uninstall() -> None:
     """
     Cleanly uninstall psamvault.
 
-    Exports all your site credentials and API keys to an encrypted backup
-    file on your Desktop, then removes all local psamvault data.
+    Exports all your site credentials, API keys and secure notes to an encrypted
+    backup file on your Desktop, then removes all local psamvault data.
 
     You can re-import the backup later with: psamvault import
     """
@@ -179,6 +180,7 @@ def uninstall() -> None:
     # ── Step 1: Fetch and decrypt all vault entries ─────────────────────
     typer.echo("")
     credentials = []
+    unreadable: list[str] = []
     with Spinner("Fetching vault entries"):
         try:
             raw_entries = api_client.export_vault(
@@ -204,7 +206,7 @@ def uninstall() -> None:
                     iv=entry["iv"],
                 )
             except Exception:
-                # Skip entries that fail to decrypt — corrupted data
+                unreadable.append(entry["site_name"])
                 continue
 
             cred = {
@@ -228,8 +230,13 @@ def uninstall() -> None:
         except typer.Exit:
             raise
         except Exception as e:
-            typer.echo(f"\n  Warning: Could not fetch API keys.\n  {e}\n", err=True)
-            raw_api_keys = []
+            # The next step offers to delete the account, so the backup has to be complete.
+            typer.echo(f"\n  Error: Could not fetch API keys. Nothing was removed.\n  {e}\n", err=True)
+            raise typer.Exit(code=1)
+
+    # Again, for the same reason as above
+    session = load_session()
+    vek = bytes.fromhex(session["vek"])
 
     with Spinner("Decrypting API keys"):
         for entry in raw_api_keys:
@@ -240,6 +247,7 @@ def uninstall() -> None:
                     iv=entry["iv"],
                 )
             except Exception:
+                unreadable.append(entry["name"])
                 continue
 
             api_keys.append({
@@ -249,18 +257,62 @@ def uninstall() -> None:
                 "notes": decrypted.get("notes", ""),
             })
 
-    # ── Step 3: Print summary of what will be exported ──────────────────
-    typer.echo(f"\n  Found: {len(credentials)} credential(s), {len(api_keys)} API key(s)\n")
+    # ── Step 3: Fetch and decrypt all secure notes ──────────────────────
+    notes = []
+    with Spinner("Fetching secure notes"):
+        try:
+            raw_notes = api_client.export_notes(
+                access_token=session["access_token"],
+                refresh_token=session["refresh_token"],
+            )
+        except typer.Exit:
+            raise
+        except Exception as e:
+            typer.echo(f"\n  Error: Could not fetch secure notes. Nothing was removed.\n  {e}\n", err=True)
+            raise typer.Exit(code=1)
 
-    # ── Step 4: Get export passphrase ───────────────────────────────────
+    session = load_session()
+
+    with Spinner("Decrypting secure notes"):
+        for entry in raw_notes:
+            try:
+                decrypted = decrypt_note(
+                    vek,
+                    encrypted_blob=entry["encrypted_blob"],
+                    iv=entry["iv"],
+                )
+            except Exception:
+                unreadable.append(entry["title"])
+                continue
+
+            notes.append({
+                "title": entry["title"],
+                "category": entry.get("category"),
+                "content": decrypted.get("content", ""),
+            })
+
+    # ── Step 4: Print summary of what will be exported ──────────────────
+    typer.echo(
+        f"\n  Found: {len(credentials)} credential(s), {len(api_keys)} API key(s), "
+        f"{len(notes)} note(s)\n"
+    )
+    if unreadable:
+        typer.echo(
+            f"  ⚠  {len(unreadable)} could not be decrypted and will NOT be in the backup:"
+            f"\n     {', '.join(unreadable)}\n",
+            err=True,
+        )
+
+    # ── Step 5: Get export passphrase ───────────────────────────────────
     passphrase = _prompt_passphrase(confirm=True)
 
-    # ── Step 5: Encrypt and write the backup file ───────────────────────
+    # ── Step 6: Encrypt and write the backup file ───────────────────────
     export_data = {
         "version": 1,
         "exported_at": datetime.utcnow().isoformat() + "Z",
         "credentials": credentials,
         "api_keys": api_keys,
+        "notes": notes,
     }
 
     with Spinner("Encrypting backup file"):
@@ -275,7 +327,7 @@ def uninstall() -> None:
 
     typer.echo(f"  ✓ Backup saved to: {export_path}\n")
 
-    # ── Step 6: Ask about server data ───────────────────────────────────
+    # ── Step 7: Ask about server data ───────────────────────────────────
     _warn_if_account_deletion_is_unrecoverable(session)
 
     delete_server = typer.confirm(
@@ -298,7 +350,7 @@ def uninstall() -> None:
                     f"  Warning: Could not delete account from server.\n  {e}", err=True
                 )
 
-    # ── Step 7: Clear local data ────────────────────────────────────────
+    # ── Step 8: Clear local data ────────────────────────────────────────
     with Spinner("Clearing local psamvault data"):
         _clear_local_data()
 

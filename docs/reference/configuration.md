@@ -133,7 +133,9 @@ These are not psamvault settings — psamvault only reads them, to work out who 
 | `allow_entries` | list of strings | `[]` | Who may *print* a secret. A long-running job that needs one specific secret revealed. Matched case-insensitively against the exact entry name. Not a list of destinations, and not a list of MCP tools |
 | `approval_ttl_seconds` | integer | `120` | How long a `psamvault approve` token stays live. Coerced into the supported window: **15–3600** seconds |
 | `audit` | boolean | `true` | Stored with the file. Reveal decisions, destination grants and MCP-use rows are written either way. `false` does not silence the trail |
-| `mcp_use` | string | `"audit"` when the key is absent | `"audit"`, `"enforce"` or `"off"`. Whether an MCP tool that is not listed may use a stored secret. See below |
+| `mcp_use` | string | depends on psamvault-mcp when the key is absent, see below | `"audit"`, `"enforce"` or `"off"`. Whether an MCP tool that is not listed may use a stored secret |
+| `export_paths` | list of strings | absent | Absolute paths of files the MCP export tools may write a key into, besides the agent host's own file. Edit it with [`psamvault policy allow-path`](commands.md#psamvault-policy-allow-path). psamvault-mcp 0.6.0 warns about any other file and 0.7.0 refuses it |
+| `run_with_credential.allow_shell` | boolean | `false` when the key is absent | Whether `run_with_credential` may use a pipe, `&&` and other shell features. Edit it with [`psamvault policy allow-shell`](commands.md#psamvault-policy-allow-shell). Only JSON `true` counts |
 | `entries` | object | absent | Map of entry name → object. Destination hosts and MCP tools live here. Absent means no extra hosts and no listed tools |
 | `entries.<name>.allow_hosts` | list of strings | absent | Hosts that entry's secret may also be sent to. One hostname, or a leading `*.` for that domain and its subdomains |
 | `entries.<name>.allow_tools` | list of strings | absent | MCP tools that may use this entry once `mcp_use` is `"enforce"`. A tool name, compared case-insensitively |
@@ -143,23 +145,24 @@ These are not psamvault settings — psamvault only reads them, to work out who 
 
 ### mcp_use
 
-This is the rollout switch. The steady state the owner asked for is "anything not listed is refused". Turning that on for every existing file would stop every MCP user on the day psamvault-mcp starts reading the list, including a machine that has no `policy.json`. So the absent key still means `"audit"` in this release.
+This is the rollout switch. The steady state is "anything not listed is refused". When the key is absent, the installed psamvault-mcp decides what that means:
 
-A later release will treat a missing `mcp_use` as `"enforce"`. That change is not in this release. Until then, [`psamvault policy tools`](commands.md#psamvault-policy-tools) and [`psamvault policy mcp-use`](commands.md#psamvault-policy-mcp-use) with no mode print this when the key is absent:
+- **Before 0.7.0:** the same as `"audit"`.
+- **From 0.7.0:** the same as `"enforce"`, except that `use_credential`, `browser_login` and `verify_api_key` are allowed for every entry. They send a secret only to a host that is checked.
 
-> mcp_use is not set, so it defaults to audit; a future release will default to enforce; run `psamvault policy mcp-use audit` to keep audit explicitly, or `enforce` to opt in now.
+[`psamvault policy tools`](commands.md#psamvault-policy-tools) and [`psamvault policy mcp-use`](commands.md#psamvault-policy-mcp-use) with no mode say so when the key is absent.
 
 An explicit `"mcp_use": "audit"` does not print it. `psamvault policy hosts` does not print it. Loading does not write the key, so an old file stays byte-for-byte until a command edits it. The same sentence is `notice` on the decision the MCP copies (`policy.mcp_plan`). Show it when you display the mode. Do not prefix every tool result with it.
 
 | `mcp_use` | An unlisted tool | A listed tool | `ask_each_time` |
 |---|---|---|---|
-| `"audit"` *(this release's default when the key is absent; a later release will default that absence to enforce)* | Allowed. The audit reason is `not-listed`. `ask` is false | Allowed. Reason `listed`. `ask` is false | Not consulted. The flag can be stored. The MCP does not ask |
+| `"audit"` *(also the meaning of an absent key before psamvault-mcp 0.7.0)* | Allowed. The audit reason is `not-listed`. `ask` is false | Allowed. Reason `listed`. `ask` is false | Not consulted. The flag can be stored. The MCP does not ask |
 | `"enforce"` | Refused. Reason `not-listed`. The MCP does not ask | Allowed. Reason `listed` | Consulted. The MCP asks when the tool is listed |
 | `"off"` | Allowed. The list is not consulted. Reason `mcp-use-off`. `ask` is false | Allowed. Same reason. `ask` is false | Not consulted |
 
 An unrecognised value is treated as `"audit"` and `psamvault policy tools` prints a warning. That is a different warning from the absent-key notice, and it does not repeat the planned-flip sentence. Treating a typo as `"enforce"` would refuse every tool. Granting a tool does not write `mcp_use`.
 
-`"audit"` is the grace mode: every use is recorded, and nothing that works today stops working. The in-chat question does not run in this mode, even if `ask_each_time` is true. Run [`psamvault policy mcp-use enforce`](commands.md#psamvault-policy-mcp-use) when you want an unlisted tool refused and, for a listed tool, the in-chat question. That command tells you when no entry lists a tool, which would refuse every use. Run `psamvault policy mcp-use audit` when you want to keep grace after the default flips. If the key is absent, that command writes `"mcp_use": "audit"` after you confirm. The notice stops because the key is no longer missing. If the key is already `"audit"`, the command says so and leaves the file as it was. Loading the file still does not write the key. An agent cannot run the set.
+`"audit"` is the grace mode: every use is recorded, and nothing that works today stops working. The in-chat question does not run in this mode, even if `ask_each_time` is true. Run [`psamvault policy mcp-use enforce`](commands.md#psamvault-policy-mcp-use) when you want an unlisted tool refused and, for a listed tool, the in-chat question. That command tells you when no entry lists a tool, which would refuse every use. Run `psamvault policy mcp-use audit` when you want every tool to stay allowed with psamvault-mcp 0.7.0 and later. If the key is absent, that command writes `"mcp_use": "audit"` after you confirm. The notice stops because the key is no longer missing. If the key is already `"audit"`, the command says so and leaves the file as it was. Loading the file still does not write the key. An agent cannot run the set.
 
 ### allow_tools
 
@@ -260,7 +263,7 @@ Forensics for the reveal guardrail, one JSONL row per decision, `0600`, rotated 
 | `entry` | The entry the reveal, the destination change, or the MCP use was for, or `null` for a whole-vault dump, a mode change, recovery codes (`generate-codes`, `restore-codes`), or `generate` with no `--save` |
 | `host` | Present on a destination grant or removal: the hostname, never a secret. Omitted on reveal rows and on MCP-use rows |
 | `tool` | Present when the row is about an MCP tool: the tool name. Omitted on reveal rows |
-| `reason` | Present on an MCP use: one of `listed`, `not-listed`, `mcp-use-off`, `ask-declined`, `ask-unanswered`. Never a sentence |
+| `reason` | Present on an MCP use: one of `listed`, `not-listed`, `starter`, `mcp-use-off`, `ask-declined`, `ask-unanswered`. Never a sentence |
 | `mcp_use` | Present on an MCP use, and on `policy mcp-use`: the mode (`audit`, `enforce`, `off`) |
 | `ask` | Present on an MCP use, and on `policy ask-each-time`: whether `ask_each_time` applied (`true` or `false`) |
 | `caller` | The verdict: `human`, `uncertain`, `agent`, or `mcp` for a row the MCP server appends |
@@ -283,6 +286,7 @@ psamvault-mcp appends one row per use of a tool that decrypts a secret, whether 
 |---|---|
 | `listed` | The tool is in `allow_tools`, and `mcp_use` is `audit` or `enforce` |
 | `not-listed` | The tool is not in `allow_tools`. Deny when `mcp_use` is `enforce`, allow when it is `audit` |
+| `starter` | psamvault-mcp 0.7.0 or later, with `mcp_use` not set. The tool is `use_credential`, `browser_login` or `verify_api_key`, which every entry allows. Decision is allow |
 | `mcp-use-off` | `mcp_use` is `off`. The list was not consulted. Decision is allow |
 | `ask-declined` | The use would have been allowed, the entry asks each time, and the human said no |
 | `ask-unanswered` | The use would have been allowed, the entry asks each time, and the prompt did not complete |

@@ -13,8 +13,13 @@ list hosts, tools, and the current mode.
 
 This does not reveal a secret, and it does not override the MCP's block on
 loopback, private, and link-local addresses. Granting a tool does not turn
-enforcement on. Absent ``mcp_use`` stays ``audit``: an unlisted tool is
-recorded and not refused.
+enforcement on. What an absent ``mcp_use`` means depends on the installed
+psamvault-mcp: ``audit`` before 0.7.0, ``enforce`` with three tools allowed from
+0.7.0.
+
+``export_paths`` lists the files the export tools may write a key into, and
+``run_with_credential.allow_shell`` says whether a command may use the shell.
+Both are for the whole vault, not for one entry.
 """
 from typing import Optional
 
@@ -63,9 +68,16 @@ psamvault policy — where a secret may be sent, and which MCP tool may use it
   ask-each-time <entry> on|off         psamvault policy ask-each-time ledger-key on
   mcp-use [audit|enforce|off]          psamvault policy mcp-use
                                        psamvault policy mcp-use enforce
+  allow-path <file>                    psamvault policy allow-path ~/project/.env
+  remove-path <file>                   psamvault policy remove-path ~/project/.env
+  paths                                psamvault policy paths
+  allow-shell [on|off]                 psamvault policy allow-shell
+                                       psamvault policy allow-shell on
 
   allow-host is where a secret may be sent. allow-tool is which MCP tool may use it.
-  mcp-use audit (the default) records an unlisted tool and does not refuse it.
+  allow-path is which file the MCP export tools may write a key into.
+  allow-shell lets run_with_credential use pipes, && and other shell features.
+  mcp-use audit records an unlisted tool and does not refuse it.
   mcp-use enforce refuses a tool that is not listed. ask-each-time stores the flag
   the MCP will use to ask in chat. It does not ask now, and it does not reveal a secret.
 
@@ -466,8 +478,11 @@ def allow_tool(
     _record("allow-tool", audit.DECISION_GRANTED, caller_verdict, stored_key, tool=stored_tool)
     loaded = policy.load()
     typer.echo(f"  ✓ Allowed {stored_tool} to use '{stored_key}'.")
-    typer.echo(f"  → mcp_use is {loaded.mcp_use}. {_mode_sentence(loaded.mcp_use)}")
-    if loaded.mcp_use == mcp_use.MODE_AUDIT:
+    if loaded.mcp_use_implicit:
+        typer.echo("  → mcp_use is not set. psamvault-mcp 0.7.0 or later uses this list; earlier versions only record it.")
+    else:
+        typer.echo(f"  → mcp_use is {loaded.mcp_use}. {_mode_sentence(loaded.mcp_use)}")
+    if loaded.mcp_use == mcp_use.MODE_AUDIT and not loaded.mcp_use_implicit:
         typer.echo("  → Run  psamvault policy mcp-use enforce  when an unlisted tool should be refused.")
     typer.echo("  → This does not reveal the secret. Run  psamvault policy tools  to see the list.\n")
 
@@ -586,12 +601,20 @@ def tools(
 def _print_mode(loaded: policy.Policy) -> None:
     for warning in loaded.warnings:
         typer.echo(f"  ! {warning}")
-    typer.echo(f"  mcp_use: {loaded.mcp_use}")
-    typer.echo(f"  {_mode_sentence(loaded.mcp_use)}")
     notice = policy.mcp_use_notice(loaded)
     if notice:
-        typer.echo(f"  ! {notice}")
+        typer.echo("  mcp_use: not set")
+        typer.echo("  psamvault-mcp 0.7.0 or later: only " + _starter_names() + " may use a secret, unless listed.")
+        typer.echo("  psamvault-mcp before 0.7.0: every tool may, and each use is recorded.")
+        typer.echo("  Run  psamvault policy mcp-use audit  to allow every tool on both, or  enforce  to allow only listed ones.")
+    else:
+        typer.echo(f"  mcp_use: {loaded.mcp_use}")
+        typer.echo(f"  {_mode_sentence(loaded.mcp_use)}")
     typer.echo("")
+
+
+def _starter_names() -> str:
+    return ", ".join(mcp_use.STARTER_TOOLS[:-1]) + " and " + mcp_use.STARTER_TOOLS[-1]
 
 
 def _print_tools(loaded: policy.Policy, entry: str) -> None:
@@ -690,9 +713,11 @@ def mcp_use_command(
         psamvault policy mcp-use audit
 
     \b
-    audit (the default when the key is absent) records every use and does not
-    refuse an unlisted tool. enforce refuses anything not listed. off does not
-    consult the list. Showing the mode is allowed for an agent. Setting it is not.
+    audit records every use and does not refuse an unlisted tool. enforce
+    refuses anything not listed. off does not consult the list. When nothing is
+    set, psamvault-mcp 0.7.0 and later allow only use_credential, browser_login
+    and verify_api_key, and earlier versions act like audit. Showing the mode is
+    allowed for an agent. Setting it is not.
     """
     if mode is None:
         _print_mode(policy.load())
@@ -739,3 +764,175 @@ def mcp_use_command(
     typer.echo(f"  ✓ mcp_use is {stored}.")
     typer.echo(f"  → {_mode_sentence(stored)}")
     typer.echo("  → Run  psamvault policy tools  to see the list.\n")
+
+
+@app.command("allow-path")
+def allow_path(
+    file: str = typer.Argument(..., help="File an MCP export tool may write a key into, for example ~/project/.env"),
+):
+    """
+    Allow the MCP export tools to write a key into one file.
+
+    \b
+    Examples:
+        psamvault policy allow-path ~/project/.env
+
+    \b
+    export_key_to_env_file and export_key_to_mcp_config write to the agent
+    host's own file. Any other file an agent names has to be listed here,
+    from psamvault-mcp 0.7.0. Adds one absolute path to export_paths in
+    ~/.psamvault/policy.json. A folder does not cover the files in it.
+    A human runs this in a terminal. It does not write a key.
+    """
+    try:
+        wanted = policy.judge_export_path(file)
+    except policy.PathRejected as exc:
+        _fail(exc)
+        return
+    caller_verdict = _refuse_agent("allow-path", wanted)
+    _require_terminal("allow-path")
+    try:
+        already = policy.export_path_allowed(wanted)
+    except policy.PolicyDocumentError as exc:
+        _fail(exc)
+        return
+    if already:
+        typer.echo(f"  {wanted} is already allowed.\n")
+        return
+    typer.echo(
+        f"\n  About to let the MCP export tools write keys into {wanted}."
+        "\n  The key is stored there in plaintext, as an exported key always is.\n"
+    )
+    _confirm(f"  Allow '{wanted}'?", "  Cancelled. No file was allowed.\n")
+    try:
+        stored, changed = policy.add_export_path(wanted)
+    except (policy.PathRejected, policy.PolicyDocumentError) as exc:
+        _fail(exc)
+        return
+    if not changed:
+        typer.echo(f"  {stored} is already allowed.\n")
+        return
+    _record("allow-path", audit.DECISION_GRANTED, caller_verdict, stored)
+    typer.echo(f"  ✓ Allowed {stored}.")
+    typer.echo("  → Run  psamvault policy paths  to see the list.\n")
+
+
+@app.command("remove-path")
+def remove_path(
+    file: str = typer.Argument(..., help="File to take off the export list"),
+):
+    """
+    Stop the MCP export tools from writing into one file.
+
+    \b
+    Examples:
+        psamvault policy remove-path ~/project/.env
+
+    \b
+    A human runs this in a terminal. The file and any key in it stay as they are.
+    """
+    caller_verdict = _refuse_agent("remove-path", file)
+    _require_terminal("remove-path")
+    try:
+        found = policy.listed_export_paths(file)
+    except policy.PolicyDocumentError as exc:
+        _fail(exc)
+        return
+    if not found:
+        print_error(
+            PsamVaultError(
+                f"{file!r} is not in export_paths.",
+                hint="psamvault policy paths   lists what is configured.",
+            )
+        )
+        raise typer.Exit(code=1)
+    shown = ", ".join(found)
+    typer.echo(f"\n  About to stop allowing {shown}. A key already in it stays there.\n")
+    _confirm(f"  Remove '{shown}'?", "  Cancelled. No file was removed.\n")
+    try:
+        removed = policy.remove_export_path(file)
+    except policy.PolicyDocumentError as exc:
+        _fail(exc)
+        return
+    _record("remove-path", audit.DECISION_REVOKED, caller_verdict, ", ".join(removed) or shown)
+    typer.echo(f"  ✓ Removed {shown}.\n")
+
+
+@app.command("paths")
+def paths():
+    """
+    List the files the MCP export tools may write besides the agent host's own.
+
+    \b
+    An agent may run this. It prints file paths and warnings, never a secret.
+    """
+    loaded = policy.load()
+    for warning in loaded.warnings:
+        typer.echo(f"  ! {warning}")
+    if not loaded.export_paths:
+        typer.echo("  No extra files are allowed. An export still goes to the agent host's own file.\n")
+        return
+    for item in loaded.export_paths:
+        typer.echo(f"  {item}")
+    typer.echo("")
+
+
+@app.command("allow-shell")
+def allow_shell(
+    state: Optional[str] = typer.Argument(None, help="on or off. Omit to show the current setting."),
+):
+    """
+    Show or set whether run_with_credential may use a shell.
+
+    \b
+    Examples:
+        psamvault policy allow-shell
+        psamvault policy allow-shell on
+
+    \b
+    psamvault-mcp 0.7.0 and later start the program directly, so a pipe, &&,
+    a redirect or $(...) is refused while this is off. Turn it on when an agent
+    really needs one: the setting covers every entry. A glob such as dist/*
+    works either way. Showing it is allowed for an agent. Setting it is not.
+    """
+    if state is None:
+        loaded = policy.load()
+        for warning in loaded.warnings:
+            typer.echo(f"  ! {warning}")
+        typer.echo(f"  allow_shell: {'on' if loaded.allow_shell else 'off'}")
+        typer.echo(
+            "  run_with_credential may use shell features.\n"
+            if loaded.allow_shell
+            else "  psamvault-mcp 0.7.0 and later refuse a command that needs a shell.\n"
+        )
+        return
+    folded = state.strip().lower()
+    if folded not in ("on", "off"):
+        _fail(policy.McpUseRejected(f"{state!r} is not on or off."))
+    enabled = folded == "on"
+    caller_verdict = _refuse_agent("allow-shell", None)
+    _require_terminal("allow-shell")
+    try:
+        already = policy.shell_allowed() is enabled
+    except policy.PolicyDocumentError as exc:
+        _fail(exc)
+        return
+    if already:
+        typer.echo(f"  allow_shell is already {folded}.\n")
+        return
+    if enabled:
+        typer.echo(
+            "\n  About to let run_with_credential use a shell, for every entry."
+            "\n  An agent can then chain commands around the secret, such as piping it somewhere else."
+            "\n  This does not reveal a secret.\n"
+        )
+    else:
+        typer.echo("\n  About to stop run_with_credential from using a shell. Plain commands keep working.\n")
+    _confirm(f"  Set allow_shell {folded}?", "  Cancelled. allow_shell was not changed.\n")
+    try:
+        policy.set_allow_shell(enabled)
+    except policy.PolicyDocumentError as exc:
+        _fail(exc)
+        return
+    _record(f"allow-shell {folded}", audit.DECISION_SET, caller_verdict, None)
+    typer.echo(f"  ✓ allow_shell is {folded}.\n")

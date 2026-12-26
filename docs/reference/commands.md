@@ -862,7 +862,7 @@ psamvault uninstall
 
 **What it does:**
 
-1. Fetches all vault entries and API keys from the server
+1. Fetches all vault entries, API keys and secure notes from the server. If any of them cannot be fetched, it stops and removes nothing
 2. Decrypts them locally with your VEK
 3. Prompts for a passphrase and saves an encrypted export to `~/Desktop/psamvault-backup-<date>.json`
 4. Optionally deletes your account and all data from the server
@@ -997,11 +997,11 @@ A bad value already in the file is printed as a warning and is not treated as al
 
 `allow_hosts` is where a secret may be sent. `entries["<entry>"].allow_tools` is which MCP tool may use it. The two lists are independent. There is no MCP tool that adds either one.
 
-Today, once you are logged in, every MCP tool that decrypts a secret can use every entry. `mcp_use` in [policy.json](configuration.md#policyjson) is how that changes without breaking an existing install. When the key is absent, the mode is `audit`: psamvault-mcp records each use and does not refuse a tool that is not listed. `enforce` refuses anything not listed. `off` does not consult the list. The default is `audit` on purpose. A silent switch to `enforce` would refuse every use on the day the MCP starts reading the file, including a machine that has never had a `policy.json`.
+`mcp_use` in [policy.json](configuration.md#policyjson) says what happens to a tool that is not listed. `audit` records each use and does not refuse it. `enforce` refuses anything not listed. `off` does not consult the list. When the key is absent, the installed psamvault-mcp decides: before 0.7.0 it acts like `audit`, and from 0.7.0 it allows only `use_credential`, `browser_login` and `verify_api_key` for an entry that lists nothing.
 
 `ask_each_time` is the flag for a later in-chat yes or no. The CLI stores it. psamvault-mcp asks only when `mcp_use` is `enforce` and the tool is listed. `audit` and `off` do not ask, even when the flag is true. This command does not prompt you when a tool runs.
 
-When `mcp_use` is missing, `psamvault policy tools` and `psamvault policy mcp-use` with no mode say that this release still means `audit` and that a later release will mean `enforce`. An explicit `audit` does not say that. `psamvault policy hosts` does not say it either.
+When `mcp_use` is missing, `psamvault policy tools` and `psamvault policy mcp-use` with no mode say so, and what each psamvault-mcp version does about it. With an explicit mode they print that mode. `psamvault policy hosts` does not mention it.
 
 This is not the reveal list. `allow_entries`, and `psamvault approve`, decide who may *print* a secret. Allowing `use_credential` does not let an agent run `psamvault get`.
 
@@ -1100,9 +1100,68 @@ With no mode, this prints the effective mode and what it does. An agent may run 
 
 `enforce` says so before it writes when no entry lists a tool: every MCP use of a stored secret will then be refused until you grant one. That is the point of the warning. The command still does what you confirmed.
 
-**When to run it:** `psamvault policy mcp-use` when you want to see the mode. `enforce` when the audit trail has shown you which tools are in use and you want anything else refused. `audit` to record without refusing. If the key is missing, `audit` writes `"audit"` after you confirm, which is what keeps today's grace after a later release treats a missing key as `enforce`, and what stops the notice. If the key is already `audit`, the command says so and does not rewrite the file. `off` when the list should be ignored and uses should still be recorded. An agent is refused for every set, including writing `audit` onto a file that did not have the key. Listing the mode stays allowed.
+**When to run it:** `psamvault policy mcp-use` when you want to see the mode. `enforce` when the audit trail has shown you which tools are in use and you want anything else refused. `audit` to record without refusing. If the key is missing, `audit` writes `"audit"` after you confirm, which is what keeps every tool allowed with psamvault-mcp 0.7.0 and later, and what stops the notice. If the key is already `audit`, the command says so and does not rewrite the file. `off` when the list should be ignored and uses should still be recorded. An agent is refused for every set, including writing `audit` onto a file that did not have the key. Listing the mode stays allowed.
 
 **What it is not for:** granting a tool, revealing a secret, or a silent migration. Nothing rewrites an old file to `enforce` on upgrade. An agent must not set it.
+
+## MCP export files and the shell
+
+Two settings cover the whole vault, not one entry. psamvault-mcp 0.6.0 warns about them and 0.7.0 enforces them.
+
+### psamvault policy allow-path
+
+Allow the MCP export tools to write a key into one file. `export_key_to_env_file` and `export_key_to_mcp_config` write to the agent host's own file, such as `~/.hermes/.env`. From psamvault-mcp 0.7.0, any other file an agent names is refused unless it is listed here.
+
+```bash
+psamvault policy allow-path ~/project/.env
+pv policy allow-path ~/project/.env
+```
+
+The absolute path is added to `export_paths` in `policy.json`. A human confirms in a terminal, an agent is refused, and the grant is an audit row (`granted`, with the path as `entry`). A folder is refused, because it would cover files you have not seen. So is a file under `~/.psamvault`.
+
+**When to run it:** an export was refused, or carried a warning, for a file you do want the key in.
+
+**What it is not for:** writing the key. It stays with the export tool, and it is stored in that file in plaintext.
+
+### psamvault policy remove-path
+
+Take one file off the list. Same human-terminal rule, same audit row (`revoked`). The file, and any key already in it, stay as they are.
+
+```bash
+psamvault policy remove-path ~/project/.env
+```
+
+**When to run it:** agents should no longer write keys into that file.
+
+**What it is not for:** deleting the file or the key in it.
+
+### psamvault policy paths
+
+List the files. An agent may run this. It prints paths and warnings, never a secret.
+
+```bash
+psamvault policy paths
+```
+
+**When to run it:** you want to see which files an export may write.
+
+**What it is not for:** allowing a file. Listing does not change anything.
+
+### psamvault policy allow-shell
+
+Show or set whether `run_with_credential` may use a shell. psamvault-mcp 0.7.0 and later start the program directly, so a pipe, `&&`, a redirect or `$(...)` is refused while this is off, which is the default.
+
+```bash
+psamvault policy allow-shell
+psamvault policy allow-shell on
+psamvault policy allow-shell off
+```
+
+With no argument it prints the setting, and an agent may run that. With `on` or `off`, a human confirms in a terminal, an agent is refused, and the audit decision is `set`. A glob such as `dist/*`, a leading `~`, and `NAME=value` in front of a program work either way.
+
+**When to run it:** an agent has a command that cannot be split into separate calls.
+
+**What it is not for:** one entry. The setting covers every secret in the vault, and with it on an agent can chain commands around one.
 
 ## Command groups
 
@@ -1161,7 +1220,7 @@ Every command in this reference is also reachable through its group:
 | `psamvault note` | `add`, `get`, `list`, `update`, `delete` |
 | `psamvault changelog` | `latest`, `all`, `show` |
 | `psamvault backup` | `create`, `verify`, `status`, `rotate`, `revoke`, `restore` |
-| `psamvault policy` | `allow-host`, `remove-host`, `hosts`, `allow-tool`, `remove-tool`, `tools`, `ask-each-time`, `mcp-use` |
+| `psamvault policy` | `allow-host`, `remove-host`, `hosts`, `allow-tool`, `remove-tool`, `tools`, `ask-each-time`, `mcp-use`, `allow-path`, `remove-path`, `paths`, `allow-shell` |
 
 `export`, `import`, `uninstall`, `upgrade`, `restore`, `approve` and `dashboard` are root-level commands with no group of their own; `psamvault backup restore` is the one grouped alias for `psamvault restore`. The policy commands exist only under `psamvault policy`.
 

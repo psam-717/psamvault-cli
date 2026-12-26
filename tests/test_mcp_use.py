@@ -185,7 +185,7 @@ def test_an_absent_mcp_use_names_the_planned_flip_to_enforce(tmp_path):
     notice = policy.mcp_use_notice(missing)
     assert notice is not None
     assert "defaults to audit" in notice
-    assert "future release will default to enforce" in notice
+    assert "psamvault-mcp 0.7.0 will default to enforce" in notice
     assert "psamvault policy mcp-use audit" in notice
     plan = policy.mcp_plan(missing, "ledger-key", "use_credential")
     assert plan.notice == notice

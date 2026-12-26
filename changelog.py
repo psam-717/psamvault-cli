@@ -12,6 +12,22 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.8.2": [
+        "New:   `psamvault policy allow-path`, `remove-path` and `paths` manage the files the MCP export tools",
+        "       may write a key into, besides the agent host's own. psamvault-mcp 0.6.0 warns about any other",
+        "       file an agent names, and 0.7.0 refuses it. A folder is refused, and so is a psamvault file",
+        "New:   `psamvault policy allow-shell on` lets `run_with_credential` use a pipe, `&&`, a redirect or",
+        "       `$(...)`. psamvault-mcp 0.7.0 starts programs without a shell while this is off. It covers",
+        "       every entry",
+        "Changed: `psamvault policy tools` and `psamvault policy mcp-use` say what an unset mode means for each",
+        "       psamvault-mcp version. From 0.7.0 only `use_credential`, `browser_login` and `verify_api_key`",
+        "       may use an entry that lists no tool. `psamvault policy mcp-use audit` keeps every tool allowed",
+        "Fixed: `psamvault uninstall` left secure notes out of its backup file, so deleting the account in the",
+        "       same step lost them. They are in the file now, and `psamvault import` puts them back. It also",
+        "       stops when API keys or notes cannot be fetched, and names entries it cannot decrypt",
+        "Note:  the new grants need a real terminal, are refused for an agent and write an audit row, like",
+        "       `allow-host` and `allow-tool`. Update to this version before psamvault-mcp 0.6.0",
+    ],
     "0.8.1": [
         "Fixed: `psamvault ak-add` and `psamvault ak-update` no longer send the note in plaintext. It was",
         "       already inside the encrypted entry, and 0.5.5 to 0.8.0 also sent a readable copy that the server",

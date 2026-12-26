@@ -89,7 +89,7 @@ def main(
         Optional[bool],
         typer.Option(
             "--agent",
-            help="Declare this process an agent caller: reveal commands and policy changes (allow-host, remove-host, allow-tool, remove-tool, ask-each-time, mcp-use) are refused",
+            help="Declare this process an agent caller: reveal commands and policy changes (allow-host, remove-host, allow-tool, remove-tool, ask-each-time, mcp-use, allow-path, remove-path, allow-shell) are refused",
         ),
     ] = None,
 ) -> None:
