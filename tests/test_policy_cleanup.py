@@ -28,8 +28,8 @@ def vault(monkeypatch):
     monkeypatch.setattr(session, "load_session", login)
     monkeypatch.setattr("command.api_key_commands.load_session", login)
     monkeypatch.setattr(api_client, "ensure_session", login)
-    monkeypatch.setattr(api_client, "list_vault_entries", lambda access_token, refresh_token: {
-        "entries": [{"site_name": name} for name in stored["sites"]]})
+    monkeypatch.setattr(api_client, "export_vault", lambda access_token, refresh_token: [
+        {"site_name": name} for name in stored["sites"]])
     monkeypatch.setattr(api_client, "list_api_key_entries", lambda access_token, refresh_token: {
         "entries": [{"name": name} for name in stored["keys"]], "total": len(stored["keys"])})
     monkeypatch.setattr(api_client, "delete_vault_entry",
@@ -80,7 +80,7 @@ def test_a_recreated_key_has_no_old_grants(vault):
 def test_an_entry_without_rules_leaves_the_file_alone(monkeypatch):
     write({"entries": {"other": RULES}})
     before = policy.POLICY_FILE.read_bytes()
-    monkeypatch.setattr(api_client, "list_vault_entries", lambda **kwargs: pytest.fail("no need to look"))
+    monkeypatch.setattr(api_client, "export_vault", lambda **kwargs: pytest.fail("no need to look"))
     assert "policy.json" not in delete("ak-delete", "wintest")
     assert policy.POLICY_FILE.read_bytes() == before
     assert audit.read(audit.AUDIT_FILE) == []
@@ -124,7 +124,7 @@ def test_rules_stay_when_the_other_names_cannot_be_checked(monkeypatch):
     def offline(**kwargs):
         raise NetworkError("offline")
 
-    monkeypatch.setattr(api_client, "list_vault_entries", offline)
+    monkeypatch.setattr(api_client, "export_vault", offline)
     assert "could not check" in delete("delete", "github.com")
     assert saved() == {"entries": {"github.com": RULES}}
 
