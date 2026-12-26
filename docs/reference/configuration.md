@@ -89,6 +89,10 @@ Two rules govern them:
 
 Secret input — the login password, the backup passphrase, a stored value — is hidden by default, and a hidden prompt reads the *terminal*: piped or redirected input cannot answer one. With no terminal available (a pipe, a script, a scheduled job, a CI runner) the command now stops with a non-zero exit and a line saying the prompt cannot be answered, instead of blocking for ever printing nothing. Set `PSAMVAULT_SHOW_SECRETS=1` to type those values in the open. The `export`/`import` passphrase prompts have always been visible and stay that way.
 
+### Captured output is UTF-8
+
+When an agent, a pipe or a file reads the output, psamvault writes UTF-8 on every OS, whatever the locale or `PYTHONIOENCODING` says. In a terminal it uses the terminal's own encoding. Windows PowerShell 5.1 reads captured output in the console's code page, so symbols there can look wrong until you run `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
+
 ### Variables the reveal guardrail reads
 
 These are not psamvault settings — psamvault only reads them, to work out who is calling. Set them only if you are an integration declaring itself; the whole design is described in [The agent reveal guardrail](../guides/agent-reveal-guardrail.md).

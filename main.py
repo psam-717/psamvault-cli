@@ -1,3 +1,8 @@
+from output_encoding import use_utf8_when_captured
+
+# First, so that no import, eager option or error below can print before it.
+use_utf8_when_captured()
+
 from config import load_public_config
 
 # Non-secret config only. The pepper and the session live in the OS keychain;
