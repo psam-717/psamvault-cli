@@ -48,7 +48,7 @@ def write_policy(path: Path, body: dict) -> None:
 def test_policy_group_lists_the_mcp_commands():
     result = runner.invoke(app, ["policy"])
     assert result.exit_code == 0, result.output
-    for name in ("allow-tool", "remove-tool", "tools", "ask-each-time", "mcp-use"):
+    for name in ("allow-tool", "remove-tool", "tools", "ask-each-time", "mcp-use", "mode inherit"):
         assert name in result.output
 
 
@@ -280,7 +280,7 @@ def test_listing_the_mode_names_the_planned_flip_when_mcp_use_is_absent():
     listed = runner.invoke(app, ["policy", "tools"])
     assert listed.exit_code == 0, listed.output
     assert "mcp_use: not set" in listed.output
-    assert "0.7.0 or later: only use_credential, browser_login and verify_api_key" in listed.output
+    assert "only use_credential, browser_login and verify_api_key may use a secret" in listed.output
     assert "psamvault policy mcp-use audit" in listed.output
     shown = runner.invoke(app, ["policy", "mcp-use"])
     assert shown.exit_code == 0, shown.output
@@ -376,7 +376,7 @@ def test_an_agent_may_list_tools_and_the_mode(monkeypatch):
     shown = runner.invoke(app, ["policy", "mcp-use"])
     assert shown.exit_code == 0, shown.output
     assert "audit" in shown.output
-    assert "before 0.7.0: every tool may" in shown.output
+    assert "before 0.7.0" in shown.output and "every tool may use a secret" in shown.output
     assert audit.read(audit.AUDIT_FILE) == []
 
 

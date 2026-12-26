@@ -149,6 +149,8 @@ psamvault policy mcp-use audit
 
 Under `enforce`, a tool that is not listed is refused and the MCP does not bother to ask. A listed tool asks only when `ask_each_time` is on. Under `audit`, the same unlisted use is allowed, the reason is `not-listed`, and `ask` is false even if the flag is on. Under `off`, the list and the flag are ignored and the use is still recorded. Every use, allowed or denied, is one row in `~/.psamvault/audit.jsonl` with the entry, the tool, the decision and a reason from a closed set (`listed`, `not-listed`, `mcp-use-off`, `ask-declined`, `ask-unanswered`). The row never contains the secret. The shape is in the [configuration reference](../reference/configuration.md#mcp-use-rows).
 
+To refuse unlisted uses of only a few entries, leave the vault on `audit` and run `psamvault policy mode enforce <entry>`, with 1 to 3 entries. It needs psamvault-mcp 0.7.0 or later. `inherit` instead of `enforce` undoes it.
+
 An agent that can write `policy.json` itself can still add a tool or set `mcp_use` to `off`. The commands are the stop for a well-behaved agent, not a boundary.
 
 ## How the caller is classified

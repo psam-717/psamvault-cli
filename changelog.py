@@ -12,6 +12,14 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.8.3": [
+        "New:   `psamvault policy mode enforce <entry>` gives 1 to 3 entries their own mode, while the",
+        "       rest of the vault keeps following `psamvault policy mcp-use`. `inherit` removes it again.",
+        "       It needs psamvault-mcp 0.7.0 or later. Earlier versions ignore a mode set for one entry",
+        "Changed: `psamvault policy` groups its commands by what they control, one per line. `mcp-use`, `tools`,",
+        "       `hosts`, `paths` and `allow-shell` show the current state first, then what it means, then the",
+        "       commands that change it",
+    ],
     "0.8.2": [
         "New:   `psamvault policy allow-path`, `remove-path` and `paths` manage the files the MCP export tools",
         "       may write a key into, besides the agent host's own. psamvault-mcp 0.6.0 warns about any other",

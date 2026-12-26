@@ -5,6 +5,7 @@ print. ``entries.<name>.allow_hosts`` is the destination list: hosts the MCP
 may send that entry's secret to. ``entries.<name>.allow_tools`` is the MCP
 tool list: which tools may use that entry once ``mcp_use`` is ``enforce``.
 ``ask_each_time`` is the flag a later in-chat question will read.
+``entries.<name>.mcp_use`` is a mode for that entry alone.
 
 Grants, revocations, the flag and the mode are a human action. An agent is
 refused, and a pipe cannot answer the confirmation, for the same reason
@@ -53,36 +54,44 @@ _LOOKUPS = (
 def policy_help(ctx: typer.Context):
     if ctx.invoked_subcommand is None:
         typer.echo("""
-psamvault policy — where a secret may be sent, and which MCP tool may use it
-
-  COMMAND                              USAGE
+psamvault policy — what psamvault-mcp may do with your secrets
   ──────────────────────────────────────────────────────────────────────────────
-  allow-host <entry> <host>            psamvault policy allow-host ledger-key api.ledger.example
-  remove-host <entry> <host>           psamvault policy remove-host ledger-key api.ledger.example
-  hosts [entry]                        psamvault policy hosts
-                                       psamvault policy hosts ledger-key
-  allow-tool <entry> <tool>            psamvault policy allow-tool ledger-key use_credential
-  remove-tool <entry> <tool>           psamvault policy remove-tool ledger-key use_credential
-  tools [entry]                        psamvault policy tools
-                                       psamvault policy tools ledger-key
-  ask-each-time <entry> on|off         psamvault policy ask-each-time ledger-key on
-  mcp-use [audit|enforce|off]          psamvault policy mcp-use
-                                       psamvault policy mcp-use enforce
-  allow-path <file>                    psamvault policy allow-path ~/project/.env
-  remove-path <file>                   psamvault policy remove-path ~/project/.env
-  paths                                psamvault policy paths
-  allow-shell [on|off]                 psamvault policy allow-shell
-                                       psamvault policy allow-shell on
 
-  allow-host is where a secret may be sent. allow-tool is which MCP tool may use it.
-  allow-path is which file the MCP export tools may write a key into.
-  allow-shell lets run_with_credential use pipes, && and other shell features.
-  mcp-use audit records an unlisted tool and does not refuse it.
-  mcp-use enforce refuses a tool that is not listed. ask-each-time stores the flag
-  the MCP will use to ask in chat. It does not ask now, and it does not reveal a secret.
+  Destinations: where a secret may be sent
+    allow-host <entry> <host>            allow one host
+    remove-host <entry> <host>           stop allowing it
+    hosts [entry]                        list the allowed hosts
 
-  This is not the reveal list. allow_entries, and psamvault approve, decide who
-  may print a secret. An agent cannot grant, revoke, or change the mode.
+  MCP tools: which tool may use a secret
+    allow-tool <entry> <tool>            allow one tool
+    remove-tool <entry> <tool>           stop allowing it
+    ask-each-time <entry> on|off         ask you in chat before each use
+    tools [entry]                        list the allowed tools and the mode
+
+  Mode: what happens to a tool you have not listed
+    mcp-use                              show the mode
+    mcp-use audit|enforce|off            set it for the whole vault
+    mode <mode> <entry>...               set it for 1 to 3 entries only
+    mode inherit <entry>...              let an entry follow the vault again
+
+  Export files: where an export tool may write a key
+    allow-path <file>                    allow one file
+    remove-path <file>                   stop allowing it
+    paths                                list the allowed files
+
+  Shell: whether run_with_credential may use pipes, && and redirects
+    allow-shell                          show the setting
+    allow-shell on|off                   change it
+
+  Examples
+    psamvault policy allow-host ledger-key api.ledger.example
+    psamvault policy allow-tool ledger-key use_credential
+    psamvault policy mode enforce ledger-key github.com
+
+  Good to know
+    • Only you can change these settings. An agent can list them.
+    • None of them shows a secret. To let an agent print one, use  psamvault approve
+    • psamvault policy <command> --help  explains one command
 """)
 
 
@@ -207,6 +216,28 @@ def _record(
     )
 
 
+_RULE = "─" * 45
+
+
+def _title(text: str) -> None:
+    typer.echo(f"  {text}\n  {_RULE}")
+
+
+def _warnings(loaded: policy.Policy) -> None:
+    for warning in loaded.warnings:
+        typer.echo(f"  ! {warning}")
+    if loaded.warnings:
+        typer.echo("")
+
+
+def _commands(heading: str, rows: list[tuple[str, str]]) -> None:
+    """A heading, then one whole command per line with what it does."""
+    typer.echo(f"\n  {heading}")
+    width = max(len(command) for command, _ in rows)
+    for command, effect in rows:
+        typer.echo(f"    {command:<{width}}   {effect}")
+
+
 def _mode_sentence(mode: str) -> str:
     if mode == mcp_use.MODE_ENFORCE:
         return "A tool that is not listed is refused."
@@ -217,7 +248,7 @@ def _mode_sentence(mode: str) -> str:
 
 def _mcp_names(loaded: policy.Policy) -> list[str]:
     names: list[str] = []
-    for name in list(loaded.entry_tools) + list(loaded.entry_ask):
+    for name in [*loaded.entry_tools, *loaded.entry_ask, *loaded.entry_modes]:
         if name not in names:
             names.append(name)
     return names
@@ -384,22 +415,23 @@ def hosts(
     A bad value already in the file is reported here and is not treated as allowed.
     """
     loaded = policy.load()
-    for warning in loaded.warnings:
-        typer.echo(f"  ! {warning}")
+    _title("Allowed destinations")
+    _warnings(loaded)
 
     if entry is not None:
         key = policy.matching_entry_key(loaded.entry_hosts, entry)
-        if key is None:
-            typer.echo(f"  {entry}")
-            typer.echo("    (no hosts)\n")
-            return
-        _print_entry(key, loaded.entry_hosts.get(key, []))
+        _print_entry(key or entry, loaded.entry_hosts.get(key, []) if key else [])
         return
 
     if not loaded.entry_hosts:
-        typer.echo("  No destination hosts are configured.")
-        typer.echo("  A site password can still go to its own domain, and an API key to its service hosts.")
-        typer.echo("  allow_entries is the reveal list, not this one.\n")
+        typer.echo("  No extra hosts are allowed.\n")
+        typer.echo("  Always allowed")
+        typer.echo("    • a site password: its own domain")
+        typer.echo("    • an API key: the hosts of its own service")
+        _commands("Allow another host", [
+            ("psamvault policy allow-host <entry> <host>", "for one entry"),
+        ])
+        typer.echo("")
         return
     for name, allowed in loaded.entry_hosts.items():
         _print_entry(name, allowed)
@@ -407,11 +439,10 @@ def hosts(
 
 def _print_entry(name: str, allowed: list[str]) -> None:
     typer.echo(f"  {name}")
+    for host in allowed:
+        typer.echo(f"    • {host}")
     if not allowed:
         typer.echo("    (no hosts)")
-    else:
-        for host in allowed:
-            typer.echo(f"    {host}")
     typer.echo("")
 
 
@@ -586,35 +617,55 @@ def tools(
     never a secret. It does not change the file.
     """
     loaded = policy.load()
+    _title("MCP tools")
+    _warnings(loaded)
     _print_mode(loaded)
+    if loaded.mcp_use_implicit:
+        _commands("Keep every tool allowed", [
+            ("psamvault policy mcp-use audit", "each use is still recorded"),
+        ])
+    typer.echo("")
     if entry is not None:
         _print_tools(loaded, entry)
         return
     names = _mcp_names(loaded)
     if not names:
-        typer.echo("  No MCP tools are listed for any entry.\n")
+        typer.echo("  No tools are listed for any entry.")
+        _commands("Allow a tool", [
+            ("psamvault policy allow-tool <entry> <tool>", "for one entry"),
+        ])
+        typer.echo("")
         return
     for name in names:
         _print_tools(loaded, name)
 
 
 def _print_mode(loaded: policy.Policy) -> None:
-    for warning in loaded.warnings:
-        typer.echo(f"  ! {warning}")
-    notice = policy.mcp_use_notice(loaded)
-    if notice:
-        typer.echo("  mcp_use: not set")
-        typer.echo("  psamvault-mcp 0.7.0 or later: only " + _starter_names() + " may use a secret, unless listed.")
-        typer.echo("  psamvault-mcp before 0.7.0: every tool may, and each use is recorded.")
-        typer.echo("  Run  psamvault policy mcp-use audit  to allow every tool on both, or  enforce  to allow only listed ones.")
-    else:
+    """The mode of the vault and what it does."""
+    if policy.mcp_use_notice(loaded) is None:
         typer.echo(f"  mcp_use: {loaded.mcp_use}")
-        typer.echo(f"  {_mode_sentence(loaded.mcp_use)}")
+        typer.echo(f"    {_mode_sentence(loaded.mcp_use)}")
+        return
+    starters = mcp_use.STARTER_TOOLS
+    typer.echo("  mcp_use: not set\n")
+    typer.echo("  What that means")
+    typer.echo("    • psamvault-mcp 0.7.0 or later:")
+    typer.echo(f"        only {', '.join(starters[:-1])} and {starters[-1]} may use a secret,")
+    typer.echo("        unless you list another tool for the entry")
+    typer.echo("    • psamvault-mcp before 0.7.0:")
+    typer.echo("        every tool may use a secret, and each use is recorded")
+
+
+def _print_mode_help() -> None:
+    _commands("Set the mode", [
+        ("psamvault policy mcp-use audit", "allow every tool and record each use"),
+        ("psamvault policy mcp-use enforce", "refuse a tool you have not listed"),
+        ("psamvault policy mcp-use off", "ignore the lists, still record each use"),
+    ])
+    _commands("Set it for 1 to 3 entries only", [
+        ("psamvault policy mode enforce <entry>...", "the other entries stay as they are"),
+    ])
     typer.echo("")
-
-
-def _starter_names() -> str:
-    return ", ".join(mcp_use.STARTER_TOOLS[:-1]) + " and " + mcp_use.STARTER_TOOLS[-1]
 
 
 def _print_tools(loaded: policy.Policy, entry: str) -> None:
@@ -622,13 +673,15 @@ def _print_tools(loaded: policy.Policy, entry: str) -> None:
     key = policy.matching_entry_key(names, entry)
     allowed = loaded.entry_tools.get(key, []) if key else []
     ask = loaded.entry_ask.get(key, False) if key else False
+    own_mode = loaded.entry_modes.get(key) if key else None
     typer.echo(f"  {key or entry}")
+    for name in allowed:
+        typer.echo(f"    • {name}")
     if not allowed:
         typer.echo("    (no tools)")
-    else:
-        for name in allowed:
-            typer.echo(f"    {name}")
     typer.echo(f"    ask_each_time: {'yes' if ask else 'no'}")
+    if own_mode:
+        typer.echo(f"    mcp_use: {own_mode} (this entry only, psamvault-mcp 0.7.0 or later)")
     typer.echo("")
 
 
@@ -720,7 +773,15 @@ def mcp_use_command(
     allowed for an agent. Setting it is not.
     """
     if mode is None:
-        _print_mode(policy.load())
+        loaded = policy.load()
+        _title("MCP-use mode")
+        _warnings(loaded)
+        _print_mode(loaded)
+        if loaded.entry_modes:
+            typer.echo("\n  Entries with their own mode (psamvault-mcp 0.7.0 or later)")
+            for name, own_mode in loaded.entry_modes.items():
+                typer.echo(f"    • {name}: {own_mode}")
+        _print_mode_help()
         return
 
     normalized = mode.strip().lower()
@@ -764,6 +825,110 @@ def mcp_use_command(
     typer.echo(f"  ✓ mcp_use is {stored}.")
     typer.echo(f"  → {_mode_sentence(stored)}")
     typer.echo("  → Run  psamvault policy tools  to see the list.\n")
+
+
+MAX_ENTRIES = 3
+_INHERIT = "inherit"
+
+
+@app.command("mode")
+def entry_mode_command(
+    mode: str = typer.Argument(..., help="audit, enforce, off, or inherit to remove the entry's own mode"),
+    entries: Optional[list[str]] = typer.Argument(
+        None, help="1 to 3 vault entry names. inherit takes any number."
+    ),
+):
+    """
+    Give 1 to 3 entries their own mcp_use mode.
+
+    \b
+    Examples:
+        psamvault policy mode enforce ledger-key
+        psamvault policy mode enforce ledger-key github.com pypi
+        psamvault policy mode inherit ledger-key
+
+    \b
+    The other entries keep following psamvault policy mcp-use. The mode covers
+    tools, hosts and export files. inherit removes it again.
+    Needs psamvault-mcp 0.7.0 or later: earlier versions ignore it.
+    A human runs this in a terminal. It does not reveal a secret.
+    """
+    wanted = mode.strip().lower()
+    if wanted not in (*mcp_use.MODES, _INHERIT):
+        _fail(policy.McpUseRejected(
+            f"{mode!r} is not a mode for an entry. Use audit, enforce, off, or inherit."
+        ))
+    names: list[str] = []
+    for name in (item.strip() for item in entries or []):
+        if name and name.casefold() not in [known.casefold() for known in names]:
+            names.append(name)
+    if not names:
+        _fail(policy.McpUseRejected(
+            f"Name at least one entry, for example: psamvault policy mode {wanted} ledger-key. Nothing was changed."
+            + ("" if wanted == _INHERIT else f" For the whole vault, use psamvault policy mcp-use {wanted}.")
+        ))
+    if wanted != _INHERIT and len(names) > MAX_ENTRIES:
+        _fail(policy.McpUseRejected(
+            f"That is {len(names)} entries, and one change takes 1 to {MAX_ENTRIES}. Nothing was changed. "
+            "To change every entry, use psamvault policy mcp-use."
+        ))
+    caller_verdict = _refuse_agent("mode", ", ".join(names))
+    _require_terminal("mode")
+
+    value = None if wanted == _INHERIT else wanted
+    try:
+        data = policy.read_document()
+        pending = []
+        for name in names:
+            _key, spec, _hosts = policy.entry_spec(data, name, create=False)
+            if (spec or {}).get("mcp_use") != value:
+                pending.append(name)
+    except policy.PolicyDocumentError as exc:
+        _fail(exc)
+        return
+    if not pending:
+        shown = ", ".join(names)
+        typer.echo(f"  {shown}: " + ("already follows the vault's mode.\n" if value is None else f"mcp_use is already {value}.\n"))
+        return
+
+    loaded = policy.load()
+    if value is not None:
+        for name in pending:
+            note = _entry_note(name, saved="mode")
+            if note:
+                typer.echo(f"  Note: {note}")
+    typer.echo(
+        "\n  About to let these entries follow the vault's mode again:"
+        if value is None
+        else f"\n  About to set mcp_use to {value} for:"
+    )
+    for name in pending:
+        typer.echo(f"    • {name}")
+    if value is not None:
+        typer.echo(f"\n  {_mode_sentence(value)}")
+    if value == mcp_use.MODE_ENFORCE:
+        bare = [name for name in pending if not policy.entry_tools(loaded, name)]
+        if bare:
+            typer.echo(
+                f"  No tool is listed for {', '.join(bare)}. Every MCP use is refused until you allow one:"
+                "\n    psamvault policy allow-tool <entry> <tool>"
+            )
+    typer.echo("  This does not reveal a secret.\n")
+    _confirm(
+        f"  Set {wanted} for {len(pending)} {'entry' if len(pending) == 1 else 'entries'}?",
+        "  Cancelled. No entry was changed.\n",
+    )
+    try:
+        changed = policy.set_entry_modes(pending, value)
+    except (policy.HostRejected, policy.McpUseRejected, policy.PolicyDocumentError) as exc:
+        _fail(exc)
+        return
+    for key in changed:
+        _record(f"mode {wanted}", audit.DECISION_SET, caller_verdict, key, mcp_mode=value)
+    typer.echo(f"  ✓ {', '.join(changed)}: " + ("follows the vault's mode." if value is None else f"mcp_use is {value}."))
+    if value is not None:
+        typer.echo("  → Needs psamvault-mcp 0.7.0 or later. Earlier versions ignore a mode set for one entry.")
+    typer.echo("  → Run  psamvault policy tools  to see it.\n")
 
 
 @app.command("allow-path")
@@ -867,13 +1032,15 @@ def paths():
     An agent may run this. It prints file paths and warnings, never a secret.
     """
     loaded = policy.load()
-    for warning in loaded.warnings:
-        typer.echo(f"  ! {warning}")
+    _title("Export files")
+    _warnings(loaded)
     if not loaded.export_paths:
-        typer.echo("  No extra files are allowed. An export still goes to the agent host's own file.\n")
+        typer.echo("  No extra files are allowed. An export still goes to the agent host's own file.")
+        _commands("Allow another file", [("psamvault policy allow-path <file>", "one file, not a folder")])
+        typer.echo("")
         return
     for item in loaded.export_paths:
-        typer.echo(f"  {item}")
+        typer.echo(f"  • {item}")
     typer.echo("")
 
 
@@ -897,14 +1064,20 @@ def allow_shell(
     """
     if state is None:
         loaded = policy.load()
-        for warning in loaded.warnings:
-            typer.echo(f"  ! {warning}")
+        _title("Shell for run_with_credential")
+        _warnings(loaded)
         typer.echo(f"  allow_shell: {'on' if loaded.allow_shell else 'off'}")
         typer.echo(
-            "  run_with_credential may use shell features.\n"
+            "    A command may use pipes, && and redirects, for every entry."
             if loaded.allow_shell
-            else "  psamvault-mcp 0.7.0 and later refuse a command that needs a shell.\n"
+            else "    psamvault-mcp 0.7.0 and later refuse a command that needs a shell."
         )
+        _commands("Change it", [
+            ("psamvault policy allow-shell off", "start programs directly")
+            if loaded.allow_shell
+            else ("psamvault policy allow-shell on", "allow pipes, && and redirects, for every entry"),
+        ])
+        typer.echo("")
         return
     folded = state.strip().lower()
     if folded not in ("on", "off"):
