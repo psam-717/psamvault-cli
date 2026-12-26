@@ -16,7 +16,7 @@ def _still_stored(name: str) -> bool:
     """Is another site or API key saved under this name? The rules of both share one place."""
     current = session.load_session()
     tokens = {"access_token": current["access_token"], "refresh_token": current["refresh_token"]}
-    sites = api_client.list_vault_entries(**tokens).get("entries") or []
+    sites = api_client.export_vault(**tokens)  # the plain list stops at 50 sites
     # The first call may have rotated the tokens.
     current = session.load_session()
     tokens = {"access_token": current["access_token"], "refresh_token": current["refresh_token"]}

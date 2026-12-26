@@ -439,7 +439,7 @@ def test_delete_updates_the_cached_list(client):
 @pytest.mark.parametrize("path, name", [("entries", "GitHub"), ("api-keys", "OpenAI")])
 def test_delete_removes_the_policy_rules(client, monkeypatch, path, name):
     test_client, _calls, _gets, _stored = client
-    monkeypatch.setattr(api_client, "list_vault_entries", lambda **kwargs: {"entries": []})
+    monkeypatch.setattr(api_client, "export_vault", lambda **kwargs: [])
     monkeypatch.setattr(api_client, "list_api_key_entries", lambda **kwargs: {"entries": []})
     policy.write_document({"entries": {name: {"allow_tools": ["use_credential"]}}})
     _response, body = _bootstrap(test_client)
