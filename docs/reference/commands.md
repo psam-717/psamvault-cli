@@ -1027,7 +1027,7 @@ psamvault policy hosts ledger-key
 pv policy hosts
 ```
 
-A bad value already in the file is printed as a warning and is not treated as allowed. The file is not rewritten by listing it. `psamvault policy` with no subcommand prints the command table.
+A bad value already in the file is printed as a warning and is not treated as allowed. The file is not rewritten by listing it. `psamvault policy` with no subcommand lists every command, grouped by what it controls.
 
 **When to run it:** you want to see what an entry may be sent to, or why a value in the file is being ignored.
 
@@ -1143,6 +1143,30 @@ With no mode, this prints the effective mode and what it does. An agent may run 
 **When to run it:** `psamvault policy mcp-use` when you want to see the mode. `enforce` when the audit trail has shown you which tools are in use and you want anything else refused. `audit` to record without refusing. If the key is missing, `audit` writes `"audit"` after you confirm, which is what keeps every tool allowed with psamvault-mcp 0.7.0 and later, and what stops the notice. If the key is already `audit`, the command says so and does not rewrite the file. `off` when the list should be ignored and uses should still be recorded. An agent is refused for every set, including writing `audit` onto a file that did not have the key. Listing the mode stays allowed.
 
 **What it is not for:** granting a tool, revealing a secret, or a silent migration. Nothing rewrites an old file to `enforce` on upgrade. An agent must not set it.
+
+### psamvault policy entry-mcp-use
+
+Give 1 to 3 entries their own mode. The rest of the vault keeps following `psamvault policy mcp-use`.
+
+```bash
+psamvault policy entry-mcp-use enforce ledger-key
+psamvault policy entry-mcp-use enforce ledger-key github.com pypi
+psamvault policy entry-mcp-use inherit ledger-key
+pv policy entry-mcp-use enforce ledger-key
+```
+
+| Argument | What it does |
+|---|---|
+| `mode` *(required)* | `audit`, `enforce` or `off`, or `inherit` to remove the entry's own mode |
+| `entries` *(required)* | 1 to 3 vault entry names. `inherit` takes any number |
+
+No entry, or more than three, is an error and nothing changes. A human confirms once for all of them in a terminal, and an agent is refused. Each entry that changed gets an audit row (`set`, with the entry and the mode). Setting `enforce` names the entries that list no tool, because every MCP use of those is refused until you allow one.
+
+psamvault-mcp 0.7.0 or later reads this. Earlier versions ignore it, so there `enforce` on one entry refuses nothing. [A mode for one entry](configuration.md#a-mode-for-one-entry) says exactly what it covers.
+
+**When to run it:** a few keys matter more than the rest, and you want unlisted uses of those refused while the vault stays on `audit`. Or the vault is on `enforce` and one entry should not be.
+
+**What it is not for:** the whole vault (`mcp-use`), or listing a tool (`allow-tool`). An agent must not run it.
 
 ## MCP export files and the shell
 
@@ -1260,7 +1284,7 @@ Every command in this reference is also reachable through its group:
 | `psamvault note` | `add`, `get`, `list`, `update`, `delete` |
 | `psamvault changelog` | `latest`, `all`, `show` |
 | `psamvault backup` | `create`, `verify`, `status`, `rotate`, `revoke`, `restore` |
-| `psamvault policy` | `allow-host`, `remove-host`, `hosts`, `allow-tool`, `remove-tool`, `tools`, `ask-each-time`, `mcp-use`, `allow-path`, `remove-path`, `paths`, `allow-shell` |
+| `psamvault policy` | `allow-host`, `remove-host`, `hosts`, `allow-tool`, `remove-tool`, `tools`, `ask-each-time`, `mcp-use`, `entry-mcp-use`, `allow-path`, `remove-path`, `paths`, `allow-shell` |
 
 `export`, `import`, `uninstall`, `upgrade`, `restore`, `approve` and `dashboard` are root-level commands with no group of their own; `psamvault backup restore` is the one grouped alias for `psamvault restore`. The policy commands exist only under `psamvault policy`.
 

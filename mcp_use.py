@@ -14,6 +14,10 @@ This module is the CLI's copy of the decision, so the two sides can be compared.
 * ``off`` — the tool list and ``ask_each_time`` are not consulted. The use
   is still audited, reason ``mcp-use-off``.
 
+``entries.<name>.mcp_use`` is the same setting for one entry and replaces the
+top-level one there, from psamvault-mcp 0.7.0. An unknown value on an entry is
+``enforce`` plus a warning.
+
 An unrecognised ``mcp_use`` is ``audit`` plus a warning. Enforcing on a typo
 would refuse every tool.
 
