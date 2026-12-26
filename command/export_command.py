@@ -10,12 +10,8 @@ import typer
 
 import api_client
 import reveal_gate
-from crypto import (
-    decrypt_api_key,
-    decrypt_credentials,
-    decrypt_note,
-    export_encrypt,
-)
+from crypto import export_encrypt
+from entries import API_KEY, NOTE, VAULT, open_row
 from error_ui import exit_error
 from errors import RevealBlockedError
 from session import load_session, is_logged_in
@@ -51,7 +47,6 @@ def export_backup(
         raise typer.Exit(code=1)
 
     session = api_client.ensure_session()
-    vek = bytes.fromhex(session["vek"])
 
     if plaintext:
         # A plaintext dump is a whole-vault reveal, so it is refused in an agent
@@ -69,6 +64,7 @@ def export_backup(
 
     # ── Fetch all vault entries ──────────────────────────────────────────
     credentials = []
+    unreadable: list[str] = []
     with Spinner("Fetching vault entries"):
         try:
             raw_entries = api_client.export_vault(
@@ -83,17 +79,13 @@ def export_backup(
 
     # Reload session in case tokens were rotated
     session = load_session()
-    vek = bytes.fromhex(session["vek"])
 
     with Spinner("Decrypting credentials"):
         for entry in raw_entries:
             try:
-                decrypted = decrypt_credentials(
-                    vek,
-                    encrypted_blob=entry["encrypted_blob"],
-                    iv=entry["iv"],
-                )
+                decrypted = open_row(session, VAULT, entry)
             except Exception:
+                unreadable.append(entry["site_name"])
                 continue
 
             cred = {
@@ -102,8 +94,8 @@ def export_backup(
                 "password": decrypted["password"],
                 "notes": decrypted.get("notes", ""),
             }
-            if entry.get("login_url"):
-                cred["login_url"] = entry["login_url"]
+            if decrypted.get("login_url"):
+                cred["login_url"] = decrypted["login_url"]
             credentials.append(cred)
 
     # ── Fetch all API key entries ────────────────────────────────────────
@@ -123,12 +115,9 @@ def export_backup(
     with Spinner("Decrypting API keys"):
         for entry in raw_api_keys:
             try:
-                decrypted = decrypt_api_key(
-                    vek,
-                    encrypted_blob=entry["encrypted_blob"],
-                    iv=entry["iv"],
-                )
+                decrypted = open_row(session, API_KEY, entry)
             except Exception:
+                unreadable.append(entry["name"])
                 continue
 
             api_keys.append({
@@ -155,12 +144,9 @@ def export_backup(
     with Spinner("Decrypting secure notes"):
         for entry in raw_notes:
             try:
-                decrypted = decrypt_note(
-                    vek,
-                    encrypted_blob=entry["encrypted_blob"],
-                    iv=entry["iv"],
-                )
+                decrypted = open_row(session, NOTE, entry)
             except Exception:
+                unreadable.append(entry["title"])
                 continue
 
             notes.append({
@@ -171,6 +157,13 @@ def export_backup(
 
     # ── Summary ───────────────────────────────────────────────────────────
     typer.echo(f"\\n  Found: {len(credentials)} credential(s), {len(api_keys)} API key(s), {len(notes)} note(s)\\n")
+
+    if unreadable:
+        typer.echo(
+            f"  ⚠  {len(unreadable)} could not be decrypted and will NOT be in the file:"
+            f"\n     {', '.join(unreadable)}\n",
+            err=True,
+        )
 
     if not credentials and not api_keys and not notes:
         typer.echo("  Nothing to export.\n")

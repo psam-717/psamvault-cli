@@ -2,7 +2,7 @@
 
 A secure command-line password vault for the terminal — **with a web dashboard**.
 
-Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext. Logging in does send it a value that could open your vault: [SECURITY.md](SECURITY.md#what-the-server-receives) says which requests, and what is planned.
+Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext, or anything that opens your vault. [SECURITY.md](SECURITY.md#what-the-server-receives) says what it does receive, and the one exception for accounts made before 0.9.
 
 Your entries live on the server, encrypted under a key that never changes, and the key material stays on your device: the pepper is generated per machine, kept in the OS keychain, and never sent anywhere. That one design choice explains everything that is unusual about using psamvault — what a lost laptop costs you (the *key*, not the data), why a login password alone will not get you in on a new machine, and why a backup here means a backup of the key rather than a copy of your entries.
 
@@ -67,8 +67,9 @@ Every command, every flag, and — importantly — **when** to run each one: [do
 ## Security
 
 - Your **login password** is never stored or transmitted in plaintext
-- The server stores only **encrypted blobs** — it cannot decrypt your vault
-- **AES-256-GCM** for all encryption (authenticated — detects tampering); **PBKDF2-HMAC-SHA256** with 600,000 iterations for key derivation; **Argon2id** server-side for recovery codes and backup passphrases
+- The server stores only **encrypted blobs** — it cannot decrypt your vault, and what you send to sign in, recover or restore does not help it to
+- Each entry is **bound to its name, its kind and your account**, so a server that answers with a different entry is caught
+- **AES-256-GCM** for all encryption (authenticated — detects tampering); **PBKDF2-HMAC-SHA256** with 600,000 iterations for the login password and **Argon2id** for recovery codes and backup passphrases, all on your machine
 - **Backup kit files** hold key material only — never the pepper, the passphrase, entry plaintext or ciphertext — and are written owner-only
 - **A backup protects against losing a machine, not against a compromised one**, and rotating a backup passphrase does not disarm a kit file that was already copied — a kit is not a data backup either
 - The **reveal guardrail is a guardrail, not a boundary**: an agent with your shell *and* your keychain can read the credential anyway. The real boundary is running the agent as a different OS user

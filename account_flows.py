@@ -12,21 +12,11 @@ from cryptography.exceptions import InvalidTag
 
 import api_client
 from config import is_configured
-from crypto import (
-    decrypt_credentials,
-    decrypt_master_with_code,
-    decrypt_vek,
-    derive_key,
-    derive_master_password,
-    encrypt_master_with_code,
-    encrypt_vek,
-    generate_recovery_codes,
-    hash_recovery_code,
-    parse_kit,
-    unwrap_vek_with_passphrase,
-)
+from crypto import parse_kit
+from entries import VAULT, open_row
 from errors import NetworkError, PsamVaultError, SessionExpiredError
-from session import clear_session, is_logged_in, save_session
+from session import clear_session, is_logged_in, load_session
+import vault_access
 
 _KIT_LIMIT = 256_000
 
@@ -74,26 +64,18 @@ def _public_message(exc: BaseException) -> str:
     return message
 
 
-def _open_session(username: str, master: str, vek_hex: str, kdf_salt: str | None = None) -> dict:
-    """Log in with an already-derived master password and store the session."""
+def _open_session(username: str, password: str) -> vault_access.SignIn:
+    """Sign in with a password that was just set, and store the session."""
     try:
-        result = api_client.login(username, master)
+        signed_in = vault_access.sign_in(username, password)
     except SessionExpiredError as exc:
         raise AccountFlowError(
             "The password was changed, but signing in failed. Sign in with the new password."
         ) from exc
     except (NetworkError, PsamVaultError) as exc:
         raise AccountFlowError(_public_message(exc)) from exc
-    salt = kdf_salt or result["kdf_salt"]
-    save_session(
-        access_token=result["access_token"],
-        refresh_token=result["refresh_token"],
-        kdf_salt=salt,
-        vek=vek_hex,
-        encrypted_vek=result["encrypted_vek"],
-        vek_iv=result["vek_iv"],
-    )
-    return result
+    signed_in.save()
+    return signed_in
 
 
 def login_account(username: str, password: str) -> dict:
@@ -102,9 +84,8 @@ def login_account(username: str, password: str) -> dict:
     username = username.strip()
     if not username or not password:
         raise AccountFlowError("Username and password are required.")
-    master = derive_master_password(password)
     try:
-        result = api_client.login(username, master)
+        signed_in = vault_access.sign_in(username, password)
     except SessionExpiredError as exc:
         raise AccountFlowError(
             "Wrong username or password. On a new machine the login password is not enough. "
@@ -114,26 +95,16 @@ def login_account(username: str, password: str) -> dict:
         raise AccountFlowError(
             _public_message(exc) or "Could not reach the psamvault server."
         ) from exc
-    except PsamVaultError as exc:
-        raise AccountFlowError(_public_message(exc)) from exc
-    login_key = derive_key(master, result["kdf_salt"])
-    try:
-        vek = decrypt_vek(login_key, result["encrypted_vek"], result["vek_iv"])
-    except InvalidTag as exc:
+    except vault_access.WrongVaultKey as exc:
         raise AccountFlowError(
             "The server returned a vault key this password cannot open."
         ) from exc
-    save_session(
-        access_token=result["access_token"],
-        refresh_token=result["refresh_token"],
-        kdf_salt=result["kdf_salt"],
-        vek=bytes(vek).hex(),
-        encrypted_vek=result["encrypted_vek"],
-        vek_iv=result["vek_iv"],
-    )
+    except PsamVaultError as exc:
+        raise AccountFlowError(_public_message(exc)) from exc
+    signed_in.save()
     return {
         "username": username,
-        "has_recovery_codes": bool(result.get("has_recovery_codes")),
+        "has_recovery_codes": bool(signed_in.result.get("has_recovery_codes")),
     }
 
 
@@ -149,36 +120,20 @@ def recover_account(username: str, recovery_code: str, new_password: str, confir
         raise AccountFlowError("Username and recovery code are required.")
     _require_password(new_password, confirm)
     try:
-        result = api_client.recover_with_code(username, recovery_code)
-    except (NetworkError, PsamVaultError) as exc:
-        raise AccountFlowError(_public_message(exc)) from exc
-    try:
-        vek_hex = decrypt_master_with_code(
-            recovery_code=recovery_code,
-            encrypted_master=result["encrypted_master"],
-            iv=result["iv"],
-            salt=result["code_kdf_salt"],
-        )
+        unlocked = vault_access.unlock_with_code(username, recovery_code)
     except InvalidTag as exc:
         raise AccountFlowError("That recovery code is incorrect or has been tampered with.") from exc
-    new_master = derive_master_password(new_password)
-    login_key = derive_key(new_master, result["kdf_salt"])
-    new_encrypted_vek, new_vek_iv = encrypt_vek(login_key, bytes.fromhex(vek_hex))
-    try:
-        api_client.reset_password_api(
-            username=username,
-            recovery_code=recovery_code,
-            new_login_password=new_master,
-            new_encrypted_vek=new_encrypted_vek,
-            new_vek_iv=new_vek_iv,
-        )
     except (NetworkError, PsamVaultError) as exc:
         raise AccountFlowError(_public_message(exc)) from exc
-    _open_session(username, new_master, vek_hex, result["kdf_salt"])
-    return {"username": username, "has_recovery_codes": True}
+    try:
+        reset = vault_access.set_new_password(unlocked, new_password)
+    except (NetworkError, PsamVaultError) as exc:
+        raise AccountFlowError(_public_message(exc)) from exc
+    _open_session(username, new_password)
+    return {"username": username, "has_recovery_codes": bool(reset.get("remaining_codes"))}
 
 
-def _unwrap_from_kit(kit_text: str, passphrase: str) -> tuple[str, bytes, str, str | None, str | None]:
+def _unwrap_from_kit(kit_text: str, passphrase: str) -> tuple[vault_access.Unlocked, str | None]:
     if len(kit_text) > _KIT_LIMIT:
         raise AccountFlowError("That kit file is too large.")
     try:
@@ -206,41 +161,32 @@ def _unwrap_from_kit(kit_text: str, passphrase: str) -> tuple[str, bytes, str, s
             if not check.get("exists"):
                 warning = "This kit's slot is no longer on the server. Continuing because the file still holds the key."
     try:
-        vek = unwrap_vek_with_passphrase(
-            passphrase,
-            kit["wrapped_vek"],
-            kit["iv"],
-            kit["kdf"]["salt"],
-            iterations=kit["kdf"].get("iterations", 600_000),
-        )
+        unlocked = vault_access.unlock_with_kit({**kit, "account": username}, passphrase)
     except Exception as exc:  # noqa: BLE001 - a bad passphrase is one error to the user
         raise AccountFlowError("That passphrase does not open this kit.") from exc
-    return username, vek, account_kdf_salt, slot_id, warning
+    return unlocked, warning
 
 
-def _unwrap_from_slot(username: str, passphrase: str) -> tuple[bytes, str, str | None]:
+def _unwrap_from_slot(username: str, passphrase: str, old_backup: bool) -> vault_access.Unlocked:
     try:
-        begun = api_client.begin_key_envelope_restore(username, passphrase)
+        return vault_access.unlock_with_backup(username, passphrase, old=old_backup)
     except SessionExpiredError as exc:
+        extra = "" if old_backup else (
+            " If you made the backup before psamvault 0.9, run"
+            " psamvault restore --old-backup in the terminal."
+        )
         raise AccountFlowError(
             "That passphrase does not match a backup for this account. "
-            "Check the username and passphrase, or restore from a kit file."
+            "Check the username and passphrase, or restore from a kit file." + extra
         ) from exc
     except (NetworkError, PsamVaultError) as exc:
         raise AccountFlowError(_public_message(exc)) from exc
-    try:
-        vek = unwrap_vek_with_passphrase(
-            passphrase, begun["wrapped_vek"], begun["iv"], begun["kdf_salt"]
-        )
-    except Exception as exc:  # noqa: BLE001
+    except InvalidTag as exc:
         raise AccountFlowError("The stored backup did not open with that passphrase.") from exc
-    return vek, begun["account_kdf_salt"], begun.get("slot_id")
 
 
-def _prove_vault(vek: bytes) -> str | None:
+def _prove_vault() -> str | None:
     """Decrypt one real entry. None means the restored key did not open the vault."""
-    from session import load_session
-
     session = load_session()
     try:
         listing = api_client.list_vault_entries(session["access_token"], session["refresh_token"])
@@ -254,26 +200,17 @@ def _prove_vault(vek: bytes) -> str | None:
         entry = api_client.get_vault_entry(
             session["access_token"], session["refresh_token"], site
         )
-        decrypt_credentials(vek, encrypted_blob=entry["encrypted_blob"], iv=entry["iv"])
+        open_row(session, VAULT, entry, site)
     except Exception:  # noqa: BLE001 - any failure means this key is not the right one
         return None
     return site or None
 
 
-def _store_codes(vek: bytes, access_token: str) -> list[str]:
-    codes = generate_recovery_codes(8)
-    payloads = []
-    for code in codes:
-        encrypted_vek_hex, iv, kdf_salt = encrypt_master_with_code(code, vek.hex())
-        payloads.append(
-            {
-                "code_hash": hash_recovery_code(code),
-                "encrypted_master": encrypted_vek_hex,
-                "iv": iv,
-                "kdf_salt": kdf_salt,
-            }
-        )
-    api_client.generate_recovery_codes_api(access_token=access_token, codes=payloads)
+def _store_codes(session: dict, vek: bytes, auth_key: str | None) -> list[str]:
+    codes, stored = vault_access.make_codes(session, vek)
+    api_client.generate_recovery_codes_api(
+        access_token=session["access_token"], codes=stored, auth_key=auth_key
+    )
     return codes
 
 
@@ -285,6 +222,7 @@ def restore_account(
     kit_text: str | None = None,
     generate_codes: bool = False,
     replace_session: bool = False,
+    old_backup: bool = False,
 ) -> dict:
     """Put a vault key back on this machine and sign in.
 
@@ -306,28 +244,25 @@ def restore_account(
     _require_password(new_password, confirm)
     warning = None
     if kit_text and kit_text.strip():
-        username, vek, account_kdf_salt, slot_id, warning = _unwrap_from_kit(kit_text, passphrase)
+        unlocked, warning = _unwrap_from_kit(kit_text, passphrase)
+        username = unlocked.username
     else:
         username = username.strip()
         if not username:
             raise AccountFlowError("Username is required when you are not using a kit file.")
-        vek, account_kdf_salt, slot_id = _unwrap_from_slot(username, passphrase)
-    master = derive_master_password(new_password)
-    login_key = derive_key(master, account_kdf_salt)
-    new_encrypted_vek, new_vek_iv = encrypt_vek(login_key, vek)
+        unlocked = _unwrap_from_slot(username, passphrase, old_backup)
     try:
-        api_client.restore_vault_key(
-            username=username,
-            passphrase=passphrase,
-            new_login_password=master,
-            new_encrypted_vek=new_encrypted_vek,
-            new_vek_iv=new_vek_iv,
-            slot_id=slot_id,
-        )
+        vault_access.set_new_password(unlocked, new_password)
     except (NetworkError, PsamVaultError) as exc:
         raise AccountFlowError(_public_message(exc)) from exc
-    _open_session(username, master, vek.hex(), account_kdf_salt)
-    proof = _prove_vault(vek)
+    signed_in = _open_session(username, new_password)
+    if unlocked.used_old_secret:
+        old = (
+            "That backup was made before psamvault 0.9, so its passphrase went to the server. "
+            "Run psamvault backup rotate and choose a new passphrase."
+        )
+        warning = f"{warning} {old}" if warning else old
+    proof = _prove_vault()
     if proof is None:
         warning = (
             "Access was restored, but an entry could not be decrypted with that key. "
@@ -335,10 +270,8 @@ def restore_account(
         )
     codes = None
     if generate_codes and proof is not None:
-        from session import load_session
-
         try:
-            codes = _store_codes(vek, load_session()["access_token"])
+            codes = _store_codes(load_session(), signed_in.vek, signed_in.auth_key)
         except (NetworkError, PsamVaultError) as exc:
             extra = "Recovery codes were not stored. " + _public_message(exc)
             warning = f"{warning} {extra}".strip() if warning else extra
@@ -382,15 +315,13 @@ def issue_recovery_codes(password: str, session: dict) -> list[str]:
     _require_configured()
     if not password:
         raise AccountFlowError("Your login password is required to replace recovery codes.")
-    master = derive_master_password(password)
-    login_key = derive_key(master, session["kdf_salt"])
     try:
-        vek = decrypt_vek(login_key, session["encrypted_vek"], session["vek_iv"])
+        vek, auth_key = vault_access.confirm_password(session, password)
     except InvalidTag as exc:
         raise AccountFlowError(
             "That password is incorrect. Recovery codes were not changed."
         ) from exc
     try:
-        return _store_codes(bytes(vek), session["access_token"])
+        return _store_codes(session, vek, auth_key)
     except (NetworkError, PsamVaultError) as exc:
         raise AccountFlowError(_public_message(exc)) from exc

@@ -33,7 +33,6 @@ def creds_entry():
         "encrypted_blob": blob,
         "iv": iv,
         "login_url": "",
-        "username_hint": "alice@example.com",
     }
 
 
@@ -199,26 +198,17 @@ def test_note_get_refuses_an_agent_and_keeps_the_body_out(monkeypatch):
 def test_discovery_is_never_gated(monkeypatch):
     """An agent must be able to learn WHAT exists, just not the values."""
     as_agent(monkeypatch)
-    payload = {
-        "entries": [
-            {
-                "site_name": "github.com",
-                "username_hint": "alice@example.com",
-                "updated_at": "2026-09-01T00:00:00Z",
-            }
-        ],
-        "total": 1,
-    }
     empty = {"entries": [], "total": 0}
     with patch("api_client.ensure_session", return_value=FAKE_SESSION), \
          patch("command.vault_commands.load_session", return_value=FAKE_SESSION), \
-         patch("api_client.list_vault_entries", return_value=payload), \
+         patch("api_client.export_vault", return_value=[{**creds_entry(), "updated_at": "2026-09-01T00:00:00Z"}]), \
          patch("api_client.export_api_keys", return_value=[]), \
          patch("api_client.list_note_entries", return_value=empty):
         result = runner.invoke(app, ["list"])
 
     assert result.exit_code == 0, result.output
     assert "github.com" in result.output
+    assert SITE_PASSWORD not in result.output
 
 
 # ── export --plaintext ────────────────────────────────────────────────────

@@ -17,16 +17,12 @@ import api_client
 import config
 import session
 from crypto import (
-    decrypt_vek,
     derive_key,
     derive_master_password,
-    encrypt_credentials,
     encrypt_master_with_code,
     encrypt_vek,
-    wrap_vek_with_passphrase,
     build_kit,
 )
-from errors import SessionExpiredError
 from tests.conftest import TEST_VEK
 
 PASSWORD = "Password1"
@@ -58,146 +54,111 @@ def isolated_session(monkeypatch, tmp_path, fake_keychain):
     return fake_keychain
 
 
+@pytest.fixture
+def account(server, isolated_session):
+    """An account on version 2 with one old entry, a backup slot and no recovery code."""
+    user = server.add_user(USERNAME, PASSWORD, version=2)
+    server.add_old_entry(user, "github", "alice", "s3cr3t-Password1")
+    server.add_slot(user, PASSPHRASE)
+    return user
+
+
 def _saved_vek() -> bytes:
     return bytes.fromhex(session.load_session()["vek"])
 
 
-def test_login_stores_the_vault_key_and_returns_no_secrets(isolated_session, monkeypatch):
-    monkeypatch.setattr(api_client, "login", lambda username, master: _login_payload())
+@pytest.mark.parametrize("version", [1, 2])
+def test_login_stores_the_vault_key_and_returns_no_secrets(server, isolated_session, version):
+    server.add_user(USERNAME, PASSWORD, version=version)
     status = account_flows.login_account(USERNAME, PASSWORD)
-    assert status == {"username": USERNAME, "has_recovery_codes": True}
+    assert status == {"username": USERNAME, "has_recovery_codes": False}
     assert _saved_vek() == TEST_VEK
-    assert "access-from-login" == session.load_session()["access_token"]
-    dumped = json.dumps(status)
-    assert PASSWORD not in dumped
-    assert TEST_VEK.hex() not in dumped
+    # Signing in is also what moves an old account to version 2.
+    assert session.load_session()["auth_version"] == "2"
 
 
-def test_login_wrong_password_does_not_write_a_session(isolated_session, monkeypatch):
-    def reject(username, master):
-        raise SessionExpiredError("nope")
-
-    monkeypatch.setattr(api_client, "login", reject)
+def test_login_wrong_password_does_not_write_a_session(server, account):
     with pytest.raises(account_flows.AccountFlowError, match="Wrong username or password"):
+        account_flows.login_account(USERNAME, "NotIt12345")
+    assert session.is_logged_in() is False
+
+
+def test_login_says_when_the_server_answers_with_another_vault_key(server, account):
+    account["encrypted_vek"] = "00" * 48
+    with pytest.raises(account_flows.AccountFlowError, match="cannot open"):
         account_flows.login_account(USERNAME, PASSWORD)
     assert session.is_logged_in() is False
 
 
-def test_recover_rewraps_the_same_vault_key(isolated_session, monkeypatch):
-    encrypted, iv, code_salt = encrypt_master_with_code(CODE, TEST_VEK.hex())
-    seen = {}
-
-    def recover(username, code):
-        assert code == CODE
-        return {
-            "encrypted_master": encrypted,
-            "iv": iv,
-            "code_kdf_salt": code_salt,
-            "kdf_salt": SALT,
-        }
-
-    def reset(**kwargs):
-        seen["reset"] = kwargs
-        return {"remaining_codes": 7}
-
-    monkeypatch.setattr(api_client, "recover_with_code", recover)
-    monkeypatch.setattr(api_client, "reset_password_api", reset)
-    monkeypatch.setattr(api_client, "login", lambda username, master: _login_payload(NEW_PASSWORD))
-
-    status = account_flows.recover_account(USERNAME, CODE, NEW_PASSWORD, NEW_PASSWORD)
-    assert status["username"] == USERNAME
+def test_recover_rewraps_the_same_vault_key(server, account):
+    code = _give_codes(server)[0]
+    status = account_flows.recover_account(USERNAME, code, NEW_PASSWORD, NEW_PASSWORD)
+    assert status == {"username": USERNAME, "has_recovery_codes": True}
     assert _saved_vek() == TEST_VEK
-    login_key = derive_key(derive_master_password(NEW_PASSWORD), SALT)
-    assert decrypt_vek(login_key, seen["reset"]["new_encrypted_vek"], seen["reset"]["new_vek_iv"]) == TEST_VEK
-    assert NEW_PASSWORD not in json.dumps(status)
+    assert code not in server.everything_sent()
+    # The old password is gone and the new one signs in.
+    with pytest.raises(account_flows.AccountFlowError, match="Wrong username or password"):
+        account_flows.login_account(USERNAME, PASSWORD)
+    account_flows.login_account(USERNAME, NEW_PASSWORD)
 
 
-def test_recover_rejects_a_bad_code_before_reset(isolated_session, monkeypatch):
-    encrypted, iv, code_salt = encrypt_master_with_code("FFFF-FFFF-FFFF", TEST_VEK.hex())
-    monkeypatch.setattr(
-        api_client,
-        "recover_with_code",
-        lambda username, code: {
-            "encrypted_master": encrypted,
-            "iv": iv,
-            "code_kdf_salt": code_salt,
-            "kdf_salt": SALT,
-        },
-    )
-
-    def reset(**kwargs):
-        raise AssertionError("reset must not run")
-
-    monkeypatch.setattr(api_client, "reset_password_api", reset)
+def test_recover_rejects_a_bad_code_before_reset(server, account):
+    code = _give_codes(server)[0]
+    account["codes"][0]["encrypted_master"] = "00" * 48
     with pytest.raises(account_flows.AccountFlowError, match="incorrect"):
-        account_flows.recover_account(USERNAME, CODE, NEW_PASSWORD, NEW_PASSWORD)
+        account_flows.recover_account(USERNAME, code, NEW_PASSWORD, NEW_PASSWORD)
+    assert not server.bodies("/reset-password")
 
 
-def test_restore_with_passphrase_proves_an_entry_and_can_return_codes(isolated_session, monkeypatch):
-    wrapped, iv, slot_salt = wrap_vek_with_passphrase(PASSPHRASE, TEST_VEK)
-    blob, entry_iv = encrypt_credentials(TEST_VEK, "alice", "s3cr3t-Password1")
-    issued = {}
+def _give_codes(server) -> list[str]:
+    account_flows.login_account(USERNAME, PASSWORD)
+    codes = account_flows.issue_recovery_codes(PASSWORD, session.load_session())
+    session.clear_session()
+    server.requests.clear()
+    return codes
 
-    monkeypatch.setattr(
-        api_client,
-        "begin_key_envelope_restore",
-        lambda username, passphrase: {
-            "wrapped_vek": wrapped,
-            "iv": iv,
-            "kdf_salt": slot_salt,
-            "slot_id": "slot-1",
-            "account_kdf_salt": SALT,
-        },
-    )
-    monkeypatch.setattr(api_client, "restore_vault_key", lambda **kwargs: {"ok": True})
-    monkeypatch.setattr(api_client, "login", lambda username, master: _login_payload(NEW_PASSWORD, codes=False))
-    monkeypatch.setattr(
-        api_client,
-        "list_vault_entries",
-        lambda access, refresh: {"entries": [{"site_name": "GitHub"}]},
-    )
-    monkeypatch.setattr(
-        api_client,
-        "get_vault_entry",
-        lambda access, refresh, site: {"site_name": site, "encrypted_blob": blob, "iv": entry_iv},
-    )
 
-    def store(access_token, codes):
-        issued["n"] = len(codes)
-        return {"ok": True}
-
-    monkeypatch.setattr(api_client, "generate_recovery_codes_api", store)
+def test_restore_with_passphrase_proves_an_entry_and_can_return_codes(server, account):
     status = account_flows.restore_account(
         USERNAME, PASSPHRASE, NEW_PASSWORD, NEW_PASSWORD, generate_codes=True
     )
-    assert status["proof"] == "GitHub"
+    assert status["proof"] == "github"
     assert status["username"] == USERNAME
+    assert status["warning"] is None
     assert len(status["recovery_codes"]) == 8
-    assert issued["n"] == 8
     assert _saved_vek() == TEST_VEK
     dumped = json.dumps({key: value for key, value in status.items() if key != "recovery_codes"})
-    assert PASSPHRASE not in dumped
-    assert TEST_VEK.hex() not in dumped
+    for secret in (PASSPHRASE, NEW_PASSWORD, TEST_VEK.hex()):
+        assert secret not in dumped
+        assert secret not in server.everything_sent()
 
 
-def test_restore_from_kit_uses_the_account_inside_the_file(isolated_session, monkeypatch):
-    wrapped, iv, slot_salt = wrap_vek_with_passphrase(PASSPHRASE, TEST_VEK)
+def test_restore_with_a_backup_from_before_0_9_has_to_be_asked_for(server, isolated_session):
+    server.add_old_slot(server.add_user(USERNAME, PASSWORD, version=2), PASSPHRASE)
+    with pytest.raises(account_flows.AccountFlowError, match="--old-backup"):
+        account_flows.restore_account(USERNAME, PASSPHRASE, NEW_PASSWORD, NEW_PASSWORD)
+    assert PASSPHRASE not in server.everything_sent()
+
+    status = account_flows.restore_account(
+        USERNAME, PASSPHRASE, NEW_PASSWORD, NEW_PASSWORD, old_backup=True
+    )
+    assert _saved_vek() == TEST_VEK
+    assert "backup rotate" in status["warning"]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_restore_from_kit_uses_the_account_inside_the_file(server, isolated_session, version):
+    user = server.add_user("from-kit", PASSWORD, version=2)
+    slot = (server.add_slot if version == 2 else server.add_old_slot)(user, PASSPHRASE)
     kit = build_kit(
         account="from-kit",
-        wrapped_vek=wrapped,
-        iv=iv,
-        salt=slot_salt,
-        slot_id="slot-1",
+        wrapped_vek=slot["wrapped_vek"],
+        iv=slot["iv"],
+        salt=slot["kdf_salt"],
+        slot_id=slot["slot_id"],
         account_kdf_salt=SALT,
+        version=version,
     )
-    monkeypatch.setattr(
-        api_client,
-        "validate_key_envelope_slot",
-        lambda slot_id: {"exists": True, "revoked": False},
-    )
-    monkeypatch.setattr(api_client, "restore_vault_key", lambda **kwargs: {"ok": True})
-    monkeypatch.setattr(api_client, "login", lambda username, master: _login_payload(NEW_PASSWORD))
-    monkeypatch.setattr(api_client, "list_vault_entries", lambda access, refresh: {"entries": []})
     status = account_flows.restore_account(
         "", PASSPHRASE, NEW_PASSWORD, NEW_PASSWORD, kit_text=json.dumps(kit)
     )

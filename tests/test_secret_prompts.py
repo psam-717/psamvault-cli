@@ -23,6 +23,7 @@ from typer.testing import CliRunner
 
 import secret_prompt
 from crypto import derive_key, derive_master_password, encrypt_vek
+from errors import NotFoundError
 from main import app
 
 runner = CliRunner()
@@ -49,7 +50,8 @@ def _invoke_login(input=None, *, login_fn=None):
     with ExitStack() as stack:
         stack.enter_context(patch("command.auth_commands.is_configured", return_value=True))
         stack.enter_context(patch("command.auth_commands.is_logged_in", return_value=False))
-        stack.enter_context(patch("command.auth_commands.save_session"))
+        stack.enter_context(patch("session.save_session"))
+        stack.enter_context(patch("api_client.prelogin", side_effect=NotFoundError("Not Found")))
         stack.enter_context(patch("command.auth_commands._check_for_backup_after_login"))
         if login_fn is not None:
             stack.enter_context(patch("api_client.login", side_effect=login_fn))
@@ -97,7 +99,7 @@ def test_the_login_password_prompt_is_hidden_by_default(monkeypatch):
     monkeypatch.delenv(secret_prompt.SHOW_SECRETS_ENV, raising=False)
     seen = _record_prompts_and_still_prompt(monkeypatch)
 
-    result = _invoke_login(input=f"psam\n{PASSWORD}\n", login_fn=lambda u, m: _login_payload())
+    result = _invoke_login(input=f"psam\n{PASSWORD}\n", login_fn=lambda u, **_: _login_payload())
 
     assert result.exit_code == 0, result.output
     assert ("Login password", True) in seen
@@ -120,7 +122,7 @@ def test_show_secrets_makes_the_login_password_prompt_visible(monkeypatch):
     monkeypatch.setenv(secret_prompt.SHOW_SECRETS_ENV, "1")
     seen = _record_prompts_and_still_prompt(monkeypatch)
 
-    result = _invoke_login(input=f"psam\n{PASSWORD}\n", login_fn=lambda u, m: _login_payload())
+    result = _invoke_login(input=f"psam\n{PASSWORD}\n", login_fn=lambda u, **_: _login_payload())
 
     assert result.exit_code == 0, result.output
     assert ("Login password", False) in seen

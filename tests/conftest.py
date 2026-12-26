@@ -12,15 +12,19 @@ os.environ.setdefault(
 os.environ.setdefault("PSAMVAULT_PEPPER", "a" * 64)
 os.environ.setdefault("PSAMVAULT_API_URL", "https://test.example.com")
 
+import httpx
 import pytest
 
 import ancestry
+import api_client
 import audit
 import caller
 import config
 import keychain
 import policy
 import session
+from errors import NetworkError
+from tests.fake_server import FakeServer
 
 # ── Shared constants ──────────────────────────────────────────────────────────
 
@@ -77,6 +81,8 @@ def _guardrail_safe_environment(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(policy, "POLICY_FILE", tmp_path / "policy.json")
     monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
+    # Signing in writes this one, whichever way the test fakes the server.
+    monkeypatch.setattr(session, "V2_ACCOUNTS_FILE", tmp_path / "v2_accounts.json")
 
 
 @pytest.fixture
@@ -107,6 +113,22 @@ def fake_keychain(monkeypatch):
     keychain = _Keychain()
     monkeypatch.setattr(session, "keyring", keychain)
     return keychain
+
+
+@pytest.fixture
+def server(monkeypatch, tmp_path, fake_keychain):
+    """An in-memory server behind ``api_client``, and an empty keychain and home for the session."""
+    fake = FakeServer()
+
+    def request(method, url, **kwargs):
+        try:
+            return fake.handle(method, url, **kwargs)
+        except httpx.HTTPError as exc:
+            raise NetworkError("Could not reach the psamvault server") from exc
+
+    monkeypatch.setattr(api_client, "_request", request)
+    monkeypatch.setattr(session, "SESSION_FILE", tmp_path / "session.json")
+    return fake
 
 
 @pytest.fixture

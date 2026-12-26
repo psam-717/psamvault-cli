@@ -551,7 +551,7 @@ def test_begin_restore_is_unauthenticated_and_maps_401(httpx_mock):
         status_code=401,
     )
     with pytest.raises(errors.SessionExpiredError):
-        api_client.begin_key_envelope_restore("psam", "wrong-passphrase")
+        api_client.begin_key_envelope_restore("psam", auth="ab" * 32)
     request = httpx_mock.get_requests()[0]
     assert "authorization" not in {k.lower() for k in request.headers}
 
@@ -572,7 +572,7 @@ def test_rate_limit_maps_to_a_wait_hint_not_a_retry(httpx_mock):
         status_code=429,
     )
     with pytest.raises(errors.RateLimitedError) as exc:
-        api_client.begin_key_envelope_restore("psam", PASSPHRASE)
+        api_client.begin_key_envelope_restore("psam", auth="ab" * 32)
     assert "wait" in (exc.value.hint or "").lower()
 
 

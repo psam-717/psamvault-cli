@@ -27,7 +27,7 @@ A backup is two things, and losing either one alone is survivable:
 
 | Half | Where it lives | Covers |
 |---|---|---|
-| **Backup slot** | on the server (wrapped key + an Argon2id hash of your passphrase) | a lost, deleted or destroyed kit file |
+| **Backup slot** | on the server (wrapped key + an Argon2id hash of a value derived from your passphrase) | a lost, deleted or destroyed kit file |
 | **Kit file** | a file you keep off-device (`psamvault-key-<date>.json`) | losing server/account access, or a slipped passphrase |
 
 Losing **both** is not survivable. Note also that a kit still sitting on the machine you lose is
@@ -84,6 +84,19 @@ psamvault restore --force                                      # overwrite an ex
 
 A kit carries the account it belongs to, so `--from-kit` does not ask for a username. If the kit carries no account salt it cannot be used to restore, and the command says so and points you at `psamvault restore` with your passphrase and username instead.
 
+### A backup made before psamvault 0.9
+
+Backups made by an older psamvault are checked with the passphrase itself, so restoring from one
+sends the passphrase to the server. psamvault does not do that unless you say so:
+
+```bash
+psamvault restore --old-backup          # the server slot from before 0.9
+psamvault restore --from-kit <old kit>  # the kit says its own format, so no flag is needed
+```
+
+Afterwards run `psamvault backup rotate` and choose a **new** passphrase. `psamvault backup status`
+marks a slot like this as `made before 0.9`.
+
 ### What happens, in order
 
 What happens:
@@ -99,9 +112,9 @@ offline.
 
 Behind those four steps, concretely:
 
-- **Unwrapping.** Without `--from-kit`, your username and passphrase are verified against your backup slot on the server and the wrapped vault key comes back from it. With `--from-kit`, the kit file is read locally and your passphrase unwraps the key from the file — no server copy of the key is needed. A passphrase that does not open the slot or the kit is reported as exactly that, and the command exits non-zero with nothing half-done.
+- **Unwrapping.** Without `--from-kit`, a value derived from your passphrase is verified against your backup slot on the server and the wrapped vault key comes back from it. The passphrase itself is not sent. With `--from-kit`, the kit file is read locally and your passphrase unwraps the key from the file — no server copy of the key is needed. A passphrase that does not open the slot or the kit is reported as exactly that, and the command exits non-zero with nothing half-done.
 - **A kit whose slot was revoked** (its slot was rotated away or removed) is refused while you are online. If the slot is merely *missing* from the server, or the server cannot be reached, you get a warning and the restore continues, because the kit still holds the key.
-- **Re-wrapping.** Your new login password is prompted twice, hidden, and checked against the signup rules. The master password is derived on **this** machine, the login key is derived with your account's `kdf_salt`, and the vault key is re-wrapped under it. The server stores that new wrap, and the restore then logs in and writes this machine's session (tokens, `kdf_salt`, VEK) to the OS keychain.
+- **Re-wrapping.** Your new login password is prompted twice, hidden, and checked against the signup rules. The login keys are derived on **this** machine with your account's `kdf_salt`, and the vault key is re-wrapped under the one that is never sent. The server stores that new wrap, and the restore then logs in and writes this machine's session (tokens, `kdf_salt`, VEK) to the OS keychain.
 - **The proof.** It lists your entries and decrypts one real entry. Success prints `✓ Decrypted '<site>' with the recovered key — your vault is back`. A vault with nothing in it prints `✓ No entries yet — nothing to open, but the vault is reachable`. If nothing can be decrypted it says so, tells you **not to delete anything** (your entries are untouched), suggests trying a different backup passphrase, and exits non-zero — it does not claim success on the strength of an HTTP status code.
 - **The codes.** You are asked `Generate a fresh set of 8 recovery codes now?` (default yes); `--no-codes` skips the offer. Offering codes is gated before the restore starts, so a program is refused and nothing is changed. `--no-codes` does not show codes and is not gated. A person at the terminal still gets the question after the restore. If storing them fails, your vault is still restored and it tells you to run `psamvault generate-codes` later.
 
@@ -157,8 +170,7 @@ Desktop, or to your home directory on a machine that has no `Desktop` folder:
 The file is written owner-only (`0600`, best effort on Windows). It contains key material only —
 no entry plaintext, no ciphertext, and never the pepper or the passphrase.
 
-> The passphrase protects the wrapped vault key with PBKDF2-HMAC-SHA256 (600,000 iterations) and
-> AES-256-GCM. Anyone who finds both the kit file and the passphrase has your vault, so make the
+> The passphrase protects the wrapped vault key with Argon2id and AES-256-GCM. Anyone who finds both the kit file and the passphrase has your vault, so make the
 > passphrase long and keep the two apart.
 
 `create` needs you logged in — it reads the vault key from the keychain. Signup offers to do this before it finishes, which is the cheapest moment to get it done (`psamvault signup --no-backup` skips it, and a non-interactive signup prints a reminder instead of prompting).
@@ -191,7 +203,8 @@ Which one you want depends on what you stopped trusting:
 | The **kit file** itself leaked — whoever holds it holds your key | neither, which is the limitation below |
 
 `rotate` never asks for the old passphrase (your session already holds the vault key), so it is
-also how you replace a passphrase you have forgotten.
+also how you replace a passphrase you have forgotten. `create`, `rotate` and `revoke` do ask for your
+**login** password, and the server checks it, so a stolen session cannot change your backups.
 
 > **Known limitation:** rotation revokes the *server-side* copy, but the vault key itself never
 > changes — so a kit file you already copied still holds key material that works. Destroy the
@@ -203,7 +216,7 @@ also how you replace a passphrase you have forgotten.
 Do **not** go looking for the old passphrase, and do not rehearse a restore:
 
 ```bash
-psamvault backup rotate                 # asks only for a NEW passphrase
+psamvault backup rotate                 # asks for your login password and a NEW passphrase
 ```
 
 `backup rotate` never asks for the old passphrase — your session already holds the vault key — so it is the supported way to replace a passphrase you have forgotten. It stores a new slot, revokes every other slot on the server, and writes a new kit file (with `--out` to put it where you want). Run `psamvault backup verify` afterwards, and move the new kit off the machine.

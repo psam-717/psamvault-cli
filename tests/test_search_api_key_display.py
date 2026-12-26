@@ -22,7 +22,7 @@ SESSION = {"access_token": "x", "refresh_token": "x", "vek": "00" * 32}
 def _invoke(monkeypatch, api_key_rows, command):
     from main import app
 
-    monkeypatch.setattr("command.vault_commands._get_session_and_key", lambda: (dict(SESSION), bytes(32)))
+    monkeypatch.setattr("api_client.ensure_session", lambda: dict(SESSION))
     # The name the command actually calls: vault_commands does
     # `from session import load_session`, so patching the session module is not enough.
     monkeypatch.setattr("command.vault_commands.load_session", lambda: dict(SESSION))

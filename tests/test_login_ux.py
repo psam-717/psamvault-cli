@@ -25,7 +25,7 @@ from typer.testing import CliRunner
 
 import api_client
 from crypto import derive_key, derive_master_password, encrypt_vek
-from errors import SessionExpiredError
+from errors import NotFoundError, SessionExpiredError
 from main import app
 
 runner = CliRunner()
@@ -70,7 +70,8 @@ def _invoke_login(input=None, *, marker=False, saved=None, saved_error=None,
     with ExitStack() as stack:
         stack.enter_context(patch("command.auth_commands.is_configured", return_value=True))
         stack.enter_context(patch("command.auth_commands.is_logged_in", return_value=marker))
-        stack.enter_context(patch("command.auth_commands.save_session"))
+        stack.enter_context(patch("session.save_session"))
+        stack.enter_context(patch("api_client.prelogin", side_effect=NotFoundError("Not Found")))
         stack.enter_context(patch("command.auth_commands._check_for_backup_after_login"))
         if saved_error is not None:
             stack.enter_context(
@@ -100,7 +101,7 @@ def _saved(access_token: str, refresh_token: str = "saved-refresh") -> dict:
     }
 
 
-def _refuse(username, master):
+def _refuse(username, **_):
     raise SessionExpiredError("Invalid username or password")
 
 
@@ -153,7 +154,7 @@ def test_login_with_a_dead_session_goes_straight_to_the_prompts():
         input=f"psam\n{PASSWORD}\n",
         marker=True,
         saved=_saved(_make_jwt(time.time() - 60)),
-        login_fn=lambda username, master: _login_payload(),
+        login_fn=lambda username, **_: _login_payload(),
         refresh_fn=dead_refresh,
     )
 
@@ -169,7 +170,7 @@ def test_login_with_a_marker_but_no_session_data_goes_straight_to_the_prompts():
         input=f"psam\n{PASSWORD}\n",
         marker=True,
         saved_error=typer.Exit(code=1),
-        login_fn=lambda username, master: _login_payload(),
+        login_fn=lambda username, **_: _login_payload(),
     )
 
     assert result.exit_code == 0, result.output
@@ -206,7 +207,7 @@ def test_login_asks_before_replacing_a_usable_session():
         input="y\npsam\n" + PASSWORD + "\n",
         marker=True,
         saved=_saved(_make_jwt(time.time() + 7200)),
-        login_fn=lambda username, master: _login_payload(),
+        login_fn=lambda username, **_: _login_payload(),
         refresh_fn=must_not_refresh,
     )
 

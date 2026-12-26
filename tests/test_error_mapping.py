@@ -55,7 +55,7 @@ def test_422_raises_validation_with_field_details(httpx_mock):
         ]},
     )
     with pytest.raises(ValidationError) as ei:
-        api_client.signup(username="a", email="bad", login_password="x", kdf_salt="s", encrypted_vek="v", vek_iv="iv")
+        api_client.signup(username="a", email="bad", auth_key="x", kdf_salt="s", encrypted_vek="v", vek_iv="iv")
     assert "Password too short" in ei.value.details
     assert "Email invalid" in ei.value.details
 
@@ -70,7 +70,7 @@ def test_409_raises_conflict(httpx_mock):
     with pytest.raises(ConflictError):
         api_client.add_vault_entry(
             **_session(), site_name="github.com",
-            encrypted_blob="aa", iv="bb", username_hint="alice",
+            encrypted_blob="aa", iv="bb",
         )
 
 

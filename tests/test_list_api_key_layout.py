@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
-from crypto import encrypt_api_key
+from crypto import encrypt_api_key, encrypt_credentials
 
 runner = CliRunner()
 
@@ -36,7 +36,10 @@ AK_ENTRIES = [
     {"name": STANDALONE, "service_hint": "Github", "updated_at": "2026-09-10T00:00:00Z"},
 ]
 
-SITE = {"site_name": "postgresql", "username_hint": "psam", "updated_at": "2026-09-01T00:00:00Z"}
+_BLOB, _IV = encrypt_credentials(bytes(32), "psam", "not shown")
+SITE = {
+    "site_name": "postgresql", "encrypted_blob": _BLOB, "iv": _IV, "updated_at": "2026-09-01T00:00:00Z"
+}
 NOTE = {"title": "Recovery drill", "category": "ops", "updated_at": "2026-09-02T00:00:00Z"}
 
 SESSION = {"access_token": "x", "refresh_token": "x", "vek": "00" * 32}
@@ -47,7 +50,7 @@ def _stub(monkeypatch):
     monkeypatch.setattr("api_client.ensure_session", lambda: dict(SESSION))
     monkeypatch.setattr("command.vault_commands.load_session", lambda: dict(SESSION))
     monkeypatch.setattr("session.load_session", lambda: dict(SESSION))
-    monkeypatch.setattr("api_client.list_vault_entries", lambda **kwargs: {"entries": [SITE], "total": 1})
+    monkeypatch.setattr("api_client.export_vault", lambda *args: [SITE])
     monkeypatch.setattr(
         "api_client.export_api_keys",
         lambda **kwargs: _exported(AK_ENTRIES),
@@ -108,6 +111,8 @@ def test_list_still_shows_site_credentials_and_notes(monkeypatch):
     result = _invoke(monkeypatch, ["list"])
     assert "SITE CREDENTIALS" in result.output
     assert "postgresql" in result.output
+    assert "psam" in result.output  # read from the encrypted part
+    assert "not shown" not in result.output
     assert "SECURE NOTES" in result.output
     assert "Recovery drill" in result.output
 
@@ -126,7 +131,7 @@ def test_a_long_source_label_does_not_break_the_columns(monkeypatch):
     monkeypatch.setattr("api_client.ensure_session", lambda: dict(SESSION))
     monkeypatch.setattr("command.vault_commands.load_session", lambda: dict(SESSION))
     monkeypatch.setattr("session.load_session", lambda: dict(SESSION))
-    monkeypatch.setattr("api_client.list_vault_entries", lambda **kwargs: {"entries": [], "total": 0})
+    monkeypatch.setattr("api_client.export_vault", lambda *args: [])
     monkeypatch.setattr(
         "api_client.export_api_keys",
         lambda **kwargs: _exported(

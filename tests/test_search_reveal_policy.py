@@ -53,7 +53,7 @@ def _invoke(monkeypatch, psamvault_agent, audit_rows, *, query="e", policy_path=
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("approval spent")))
     if policy_path is not None:
         monkeypatch.setattr("policy.POLICY_FILE", policy_path)
-    monkeypatch.setattr("command.vault_commands._get_session_and_key", lambda: (dict(SESSION), bytes(32)))
+    monkeypatch.setattr("api_client.ensure_session", lambda: dict(SESSION))
     # The name the command actually calls: vault_commands does
     # `from session import load_session`, so patching the session module is not enough.
     monkeypatch.setattr("command.vault_commands.load_session", lambda: dict(SESSION))

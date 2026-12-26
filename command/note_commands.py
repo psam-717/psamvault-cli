@@ -6,7 +6,7 @@ from cryptography.exceptions import InvalidTag
 
 import api_client
 import reveal_gate
-from crypto import encrypt_note, decrypt_note
+from entries import NOTE, open_row, seal
 from error_ui import exit_error, print_error
 from errors import ConflictError, NotFoundError, PsamVaultError, RevealBlockedError
 from session import load_session
@@ -55,13 +55,6 @@ def _validate_title(title: str) -> None:
         raise typer.Exit(code=1)
 
 
-def _get_session_and_key() -> tuple[dict, bytes]:
-    """Load the session and return the Vault Encryption Key."""
-    session = api_client.ensure_session()
-    key = bytes.fromhex(session["vek"])
-    return session, key
-
-
 # ─── note-add ──────────────────────────────────────────────────────────────────
 
 
@@ -86,13 +79,9 @@ def note_add(
     _validate_title(title)
 
     typer.echo("")
-    session, key = _get_session_and_key()
+    session = api_client.ensure_session()
 
-    encrypted_blob, iv = encrypt_note(
-        key=key,
-        content=content,
-        category=category or "",
-    )
+    sealed = seal(session, NOTE, title, {"content": content, "category": category or ""})
 
     with Spinner(f"Saving note '{title}'"):
         try:
@@ -101,8 +90,7 @@ def note_add(
                 refresh_token=session["refresh_token"],
                 title=title,
                 category=category,
-                encrypted_blob=encrypted_blob,
-                iv=iv,
+                **sealed,
             )
         except ConflictError:
             typer.echo(
@@ -134,7 +122,7 @@ def note_get(
     """
     _validate_title(title)
 
-    session, key = _get_session_and_key()
+    session = api_client.ensure_session()
 
     try:
         with Spinner(f"Fetching note '{title}'"):
@@ -155,11 +143,7 @@ def note_get(
         raise typer.Exit(code=1)
 
     try:
-        decrypted = decrypt_note(
-            key,
-            encrypted_blob=data["encrypted_blob"],
-            iv=data["iv"],
-        )
+        decrypted = open_row(session, NOTE, data, title)
     except InvalidTag:
         typer.echo(
             "Error: Decryption failed. Your vault encryption key may have changed.",
@@ -251,7 +235,7 @@ def note_update(
         typer.echo("Error: At least one of --content, --category, or --new-title must be provided.", err=True)
         raise typer.Exit(code=1)
 
-    session, key = _get_session_and_key()
+    session = api_client.ensure_session()
 
     try:
         with Spinner(f"Fetching current note '{title}'"):
@@ -274,38 +258,23 @@ def note_update(
     # Reload session — the fetch above may have rotated the tokens.
     session = load_session()
 
-    # If content is being updated, re-encrypt with fresh IV
-    encrypted_blob: str | None = None
-    iv_str: str | None = None
-
-    if content is not None:
-        encrypted_blob, iv_str = encrypt_note(
-            key=key,
-            content=content,
-            category=category or "",
+    # Encrypted again even for a new title or category, because the title is sealed inside.
+    try:
+        current = open_row(session, NOTE, current_data, title)
+    except InvalidTag:
+        typer.echo(
+            "Error: Decryption failed. Your vault encryption key may have changed.",
+            err=True,
         )
-    else:
-        # Preserve existing content if only metadata is being updated
-        try:
-            decrypted = decrypt_note(
-                key,
-                encrypted_blob=current_data["encrypted_blob"],
-                iv=current_data["iv"],
-            )
-        except InvalidTag:
-            typer.echo(
-                "Error: Decryption failed. Your vault encryption key may have changed.",
-                err=True,
-            )
-            raise typer.Exit(code=1)
-
-        # If category changed but content didn't, re-encrypt with new category
-        if category is not None:
-            encrypted_blob, iv_str = encrypt_note(
-                key=key,
-                content=decrypted["content"],
-                category=category,
-            )
+        raise typer.Exit(code=1)
+    sealed = seal(
+        session, NOTE, new_title or title,
+        {
+            "content": content if content is not None else current["content"],
+            "category": category if category is not None else (current.get("category") or ""),
+        },
+        row=current_data,
+    )
 
     with Spinner(f"Updating note '{title}'"):
         api_client.update_note_entry(
@@ -313,9 +282,8 @@ def note_update(
             refresh_token=session["refresh_token"],
             title=title,
             category=category,
-            encrypted_blob=encrypted_blob,
-            iv=iv_str,
             new_title=new_title,
+            **sealed,
         )
 
     typer.echo(f" Note '{title}' updated successfully\n")

@@ -10,7 +10,7 @@ order: 10
 
 A secure command-line password vault for the terminal — **with a web dashboard**.
 
-Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext. Logging in does send it a value that could open your vault: see [What the server receives](../SECURITY.md#what-the-server-receives).
+Your credentials are **encrypted locally** before being sent to the server — the server never receives a stored password or API key in plaintext, or anything that opens your vault. See [What the server receives](../SECURITY.md#what-the-server-receives).
 
 Your entries live on the server, encrypted under a key that never changes — so losing a machine loses the **key**, not the data. That single sentence explains most of what is unusual about psamvault: what you back up, what you restore, and what the server is allowed to know.
 
@@ -41,17 +41,20 @@ psamvault --version     # or -V — show the installed version
 login password
       │
       ▼
-HMAC-SHA256 + pepper  →  master password
-                                │
-                                ▼
-              PBKDF2 (600k rounds) + kdf_salt  →  login key
-                                                        │
-                                                        ▼
-                                              decrypt VEK (AES-256-GCM)
-                                                        │
-                                                        ▼
-                                              VEK encrypts every vault entry
+HMAC-SHA256 with the pepper, then PBKDF2 (600k rounds) with kdf_salt
+      │
+      ├─ HKDF "auth" ──►  sent to the server, which checks it against a hash
+      │
+      └─ HKDF "wrap" ──►  stays on this machine
+                              │
+                              ▼
+                    decrypt VEK (AES-256-GCM)
+                              │
+                              ▼
+                    VEK encrypts every vault entry
 ```
+
+The two HKDF outputs share no usable relation. Knowing one gives no way to compute the other. A backup passphrase and a recovery code are split the same way, with Argon2id in place of PBKDF2.
 
 - **Pepper** — unique per device, stored in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service). Never sent to the server.
 - **VEK (Vault Encryption Key)** — a random 32-byte key generated at signup. Stored encrypted on the server; decrypted locally at login.
@@ -63,12 +66,12 @@ The full key chain, including where each piece of material lives, is documented 
 ### What the server can see
 
 - The server stores your passwords, key values and notes only as **encrypted blobs**. What it stores is not enough to decrypt them.
-- It stores **labels** in plaintext so it can list and look up entries: site names, usernames, login URLs, API key names and services, note titles and categories.
+- It stores **labels** in plaintext so it can list and look up entries: site names, login URLs, API key names and services, note titles and categories. psamvault before 0.9 also stored a readable copy of each site's username.
 - It stores your **kdf_salt**, tied to your account.
 - It stores an encrypted copy of your **VEK** — decrypted locally at login, never sent in the clear.
-- It stores an **Argon2id hash** of your backup passphrase, which exists solely to verify a restore attempt.
+- It stores an **Argon2id hash** of a value derived from your backup passphrase, which exists solely to verify a restore attempt.
 - It never receives your **pepper**, the **login password** you type, or a stored password or key value in plaintext.
-- It does **receive** a value that could open your vault when you log in, use a recovery code or restore from a backup. It checks the value against a hash and does not store it. [SECURITY.md](../SECURITY.md#what-the-server-receives) has the details.
+- What it receives when you log in, use a recovery code or restore from a backup **cannot open your vault**. An account made before 0.9 sends one last value that could, when it moves to this scheme. [SECURITY.md](../SECURITY.md#what-the-server-receives) has the details.
 
 ## Encryption at a glance
 
@@ -76,10 +79,11 @@ The full key chain, including where each piece of material lives, is documented 
 - Your **VEK** is stored locally only during an active session
 - The server stores your secrets only as **encrypted blobs**
 - **AES-256-GCM** is used for all encryption (authenticated — detects tampering)
-- **PBKDF2-HMAC-SHA256** with 600,000 iterations for key derivation (NIST recommended minimum)
-- **Argon2id** is used to hash recovery codes and backup passphrases server-side (memory-hard, brute-force resistant)
+- **PBKDF2-HMAC-SHA256** with 600,000 iterations for the login password
+- **Argon2id** for backup passphrases and recovery codes, on your machine before anything is sent (memory-hard, brute-force resistant)
+- **Entries are bound** to your account, their kind, their id and their name, so one cannot be passed off as another
 - **Backup kit files** hold key material only — never the pepper, the passphrase, entry plaintext or ciphertext — and are written owner-only (`0600`)
-- **A backup passphrase** wraps your vault key with PBKDF2-HMAC-SHA256 (600,000 iterations) + AES-256-GCM; a restore re-wraps that key on the new machine rather than re-encrypting entries
+- **A backup passphrase** wraps your vault key with a key from Argon2id + AES-256-GCM; a restore re-wraps that key on the new machine rather than re-encrypting entries
 - **Restore is proof-checked** — it decrypts one of your real entries and reports honestly if it cannot
 - **Server-side sessions** — the dashboard keeps the VEK and the API tokens in the local server process. The browser cookie is an HttpOnly session id from a one-time launch token, not the vault key. Notes text is not in a list or detail response; revealing it uses the same gate as the terminal.
 
