@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,14 +33,17 @@ type Props = {
   filter?: ReactNode;
   filtered?: boolean;
   clearFilter?: () => void;
+  /** Show this many rows at first; "See more" then shows every row. */
+  initially?: number;
   form: (item: Item | null, notes: ReactNode) => ReactNode;
   save: (typed: Answers, item: Item | null) => Promise<string>;
   forget: (name: string) => void;
 };
 
-export function SecretPage({ words, items, kind, secretField, filter, filtered, clearFilter, form, save, forget }: Props) {
+export function SecretPage({ words, items, kind, secretField, filter, filtered, clearFilter, initially, form, save, forget }: Props) {
   const { policy, ask, say, attempt, loadPolicy } = useVault();
   const [query, setQuery] = useState("");
+  const [everything, setEverything] = useState(false);
   const [open, setOpen] = useState(false);
   // What the dialog shows. It stays while the dialog fades out.
   const [shows, setShows] = useState<{ what: "view" | "update" | "add"; item: Item | null }>({ what: "add", item: null });
@@ -57,6 +60,8 @@ export function SecretPage({ words, items, kind, secretField, filter, filtered, 
       .filter((one) => `${one.name} ${one.second}`.toLowerCase().includes(text))
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [items, query]);
+  const visible = initially && !everything ? shown.slice(0, initially) : shown;
+  const hidden = shown.length - visible.length;
 
   const show = (what: "view" | "update" | "add", item: Item | null = null) => { setShows({ what, item }); setOpen(true); };
   const close = () => setOpen(false);
@@ -100,7 +105,7 @@ export function SecretPage({ words, items, kind, secretField, filter, filtered, 
             </TableRow>
           </TableHeader>
           <TableBody>
-            {shown.map((one) => (
+            {visible.map((one) => (
               <TableRow key={one.name}>
                 <TableHead scope="row" className="h-auto py-2 pl-4 whitespace-normal">
                   <button type="button" className="w-full rounded-md py-1 text-left wrap-anywhere outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => show("view", one)}>
@@ -126,6 +131,13 @@ export function SecretPage({ words, items, kind, secretField, filter, filtered, 
             <EmptyDescription>{query ? `Nothing here matches “${query}”.` : filtered ? "Nothing here." : words.empty}</EmptyDescription>
             {(query || filtered) && <EmptyContent><Button variant="outline" size="sm" onClick={() => { setQuery(""); clearFilter?.(); }}>Show everything</Button></EmptyContent>}
           </Empty>
+        )}
+        {hidden > 0 && (
+          <div className="border-t p-2">
+            <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => setEverything(true)}>
+              See more <ChevronDown data-icon="inline-end" />
+            </Button>
+          </div>
         )}
       </section>
       {/* A click beside a half-filled form must not throw it away. */}
