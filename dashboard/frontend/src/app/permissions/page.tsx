@@ -22,6 +22,7 @@ import { useVault } from "@/state/vault";
 const LOOSE: Record<Mode, number> = { enforce: 0, standard: 1, audit: 2, off: 3 };
 const modeName = (mode: Mode) => MODES.find((one) => one.id === mode)!.label;
 const title = (rule: Rule) => rule.label ?? rule.name;
+const KIND: Record<Rule["kind"], string> = { site: "Password", key: "API key", rule: "" };
 
 export default function Page() {
   const { policy, loadPolicy, attempt } = useVault();
@@ -140,7 +141,11 @@ function RuleRow({ rule, chosen, choose }: { rule: Rule; chosen: boolean; choose
     <TableRow data-state={chosen ? "selected" : undefined} className="cursor-pointer" onClick={choose}>
       <TableHead scope="row" className="h-auto py-2 pl-4 whitespace-normal">
         <button type="button" className="w-full rounded-md py-1 text-left wrap-anywhere outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={(event) => { event.stopPropagation(); choose(); }}>
-          {title(rule)}<span className="block text-xs font-normal text-muted-foreground">{about(rule)}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            {title(rule)}
+            {KIND[rule.kind] && <Badge variant="outline" className="px-1.5 font-normal text-muted-foreground">{KIND[rule.kind]}</Badge>}
+          </span>
+          <span className="block text-xs font-normal text-muted-foreground">{about(rule)}</span>
         </button>
       </TableHead>
       <TableCell className="py-2 whitespace-normal">
