@@ -1,5 +1,5 @@
 :HL["/_next/static/chunks/18wepo_9p43lf.css","style"]
-:HL["/_next/static/chunks/3w1c60h-43mai.css","style"]
+:HL["/_next/static/chunks/2h8d6zqv2tydj.css","style"]
 :HC["/",""]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"recovery","h":96,"c":"$Q2"}]]

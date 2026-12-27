@@ -91,7 +91,7 @@ function Permissions({ policy }: { policy: Policy }) {
             <TableHeader>
               <TableRow>
                 <TableHead scope="col" className="pl-4">Password or key</TableHead>
-                <TableHead scope="col" className="w-24">Type</TableHead>
+                <TableHead scope="col" className="w-28 text-center">Type</TableHead>
                 <TableHead scope="col">Agent access</TableHead>
                 <TableHead scope="col" className="w-0 pr-4"><span className="sr-only">Manage</span></TableHead>
               </TableRow>
@@ -145,7 +145,7 @@ function RuleRow({ rule, chosen, choose }: { rule: Rule; chosen: boolean; choose
           {title(rule)}<span className="block text-xs font-normal text-muted-foreground">{about(rule)}</span>
         </button>
       </TableHead>
-      <TableCell className="w-24 py-2">
+      <TableCell className="w-28 py-2 text-center">
         {KIND[rule.kind] && <Badge variant="outline" className="min-w-20 justify-center px-1.5 font-normal text-muted-foreground">{KIND[rule.kind]}</Badge>}
       </TableCell>
       <TableCell className="py-2 whitespace-normal">
