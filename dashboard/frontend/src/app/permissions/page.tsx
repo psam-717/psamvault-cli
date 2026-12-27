@@ -91,6 +91,7 @@ function Permissions({ policy }: { policy: Policy }) {
             <TableHeader>
               <TableRow>
                 <TableHead scope="col" className="pl-4">Password or key</TableHead>
+                <TableHead scope="col" className="w-24">Type</TableHead>
                 <TableHead scope="col">Agent access</TableHead>
                 <TableHead scope="col" className="w-0 pr-4"><span className="sr-only">Manage</span></TableHead>
               </TableRow>
@@ -141,13 +142,12 @@ function RuleRow({ rule, chosen, choose }: { rule: Rule; chosen: boolean; choose
     <TableRow data-state={chosen ? "selected" : undefined} className="cursor-pointer" onClick={choose}>
       <TableHead scope="row" className="h-auto py-2 pl-4 whitespace-normal">
         <button type="button" className="w-full rounded-md py-1 text-left wrap-anywhere outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={(event) => { event.stopPropagation(); choose(); }}>
-          <span className="flex flex-wrap items-center gap-2">
-            {title(rule)}
-            {KIND[rule.kind] && <Badge variant="outline" className="px-1.5 font-normal text-muted-foreground">{KIND[rule.kind]}</Badge>}
-          </span>
-          <span className="block text-xs font-normal text-muted-foreground">{about(rule)}</span>
+          {title(rule)}<span className="block text-xs font-normal text-muted-foreground">{about(rule)}</span>
         </button>
       </TableHead>
+      <TableCell className="w-24 py-2">
+        {KIND[rule.kind] && <Badge variant="outline" className="min-w-20 justify-center px-1.5 font-normal text-muted-foreground">{KIND[rule.kind]}</Badge>}
+      </TableCell>
       <TableCell className="py-2 whitespace-normal">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant={full ? "secondary" : "outline"} className={cn(count === 0 && "text-muted-foreground", full && "text-good")}>{state}</Badge>
@@ -175,7 +175,7 @@ function DetailRow({ rule, policy, open, close }: { rule: Rule; policy: Policy; 
   }, [open]);
   return (
     <TableRow className="border-0 hover:bg-transparent">
-      <TableCell colSpan={3} className="p-0 whitespace-normal">
+      <TableCell colSpan={4} className="p-0 whitespace-normal">
         <div
           aria-hidden={!open}
           inert={!open}
