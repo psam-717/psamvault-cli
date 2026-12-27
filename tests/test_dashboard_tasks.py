@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -357,6 +358,23 @@ def test_activity_names_the_agent_and_says_what_happened(page):
 
 
 def test_account_shows_codes_and_backups(page):
+    data = page.get("/account")
+    assert (data["username"], data["codes"], data["backups"]) == ("psam", 0, [])
+
+
+def test_account_reads_its_three_parts_at_the_same_time(page, monkeypatch):
+    originals = (api_client.me, api_client.get_remaining_codes, api_client.get_key_envelope_status)
+    together = threading.Barrier(3, timeout=2)
+
+    def joined(call):
+        def run(*args, **kwargs):
+            together.wait()
+            return call(*args, **kwargs)
+        return run
+
+    monkeypatch.setattr(api_client, "me", joined(originals[0]))
+    monkeypatch.setattr(api_client, "get_remaining_codes", joined(originals[1]))
+    monkeypatch.setattr(api_client, "get_key_envelope_status", joined(originals[2]))
     data = page.get("/account")
     assert (data["username"], data["codes"], data["backups"]) == ("psam", 0, [])
 

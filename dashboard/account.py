@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -81,26 +82,33 @@ def _new_encryption(session: dict) -> None:
 # ── The state of the account ──────────────────────────────────────────────────
 
 
+def _account_parts(auth: dict) -> tuple[dict, dict, dict]:
+    """Read the profile, remaining codes and backup slots together, not one after another."""
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        profile = pool.submit(api_client.me, auth["access_token"])
+        remaining = pool.submit(api_client.get_remaining_codes, auth["access_token"])
+        envelope = pool.submit(api_client.get_key_envelope_status, auth["access_token"], auth["refresh_token"])
+        return profile.result(), remaining.result(), envelope.result()
+
+
 @bp.get("/account")
 def account():
     auth, failure = _auth_or_response()
     if failure is not None:
         return failure
     try:
-        profile = api_client.me(auth["access_token"])
-        codes = api_client.get_remaining_codes(auth["access_token"]).get("remaining_codes")
-        slots = api_client.get_key_envelope_status(auth["access_token"], auth["refresh_token"])["slots"]
+        profile, remaining, envelope = _account_parts(auth)
     except SessionExpiredError:
-        # These two calls do not renew the login by themselves.
+        # Two of these calls do not renew the login by themselves.
         try:
             auth = fresh_auth()
-            profile = api_client.me(auth["access_token"])
-            codes = api_client.get_remaining_codes(auth["access_token"]).get("remaining_codes")
-            slots = api_client.get_key_envelope_status(auth["access_token"], auth["refresh_token"])["slots"]
+            profile, remaining, envelope = _account_parts(auth)
         except (Exception, SystemExit) as exc:
             return _from_exception(exc, "Could not read the account", 502)
     except (Exception, SystemExit) as exc:
         return _from_exception(exc, "Could not read the account", 502)
+    codes = remaining.get("remaining_codes")
+    slots = envelope["slots"]
     connected = agents.connections()
     version, news = next(iter(changelog.CHANGELOG.items()))
     return jsonify({
