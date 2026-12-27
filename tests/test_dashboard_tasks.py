@@ -197,6 +197,35 @@ def test_more_access_needs_the_password_and_less_does_not(page):
     ]
 
 
+def _tools(answer, name):
+    return next(item for item in answer["state"]["items"] if item["name"] == name)["tools"]
+
+
+def test_allow_all_gives_the_six_actions_and_nothing_else(page):
+    page.change("ask-each-time", "openai", True)
+    page.change("allow-all", "openai", code=403)
+    page.post("/confirm", password=PASSWORD)
+    answer = page.change("allow-all", "openai")
+    assert "blocked" not in _tools(answer, "openai").values()
+    # "audit" would also send it to any site, and stop asking.
+    loaded = policy.load()
+    assert loaded.entry_modes == {} and loaded.entry_ask == {"openai": True}
+    assert "blocked" in _tools(answer, "github.com").values()
+
+
+def test_block_all_is_one_change_with_one_undo(page):
+    page.post("/confirm", password=PASSWORD)
+    page.change("allow-tool", "openai", "run_with_credential")
+    page.change("allow-tool", "openai", "use_credential")
+    CACHE.confirmed_until = 0
+    before = policy.read_document()
+    answer = page.change("block-all", "openai")
+    assert set(_tools(answer, "openai").values()) == {"blocked"}
+    assert rows()[-1]["command"] == "policy block-all"
+    page.post("/policy/undo", token=answer["undo"])
+    assert policy.read_document() == before
+
+
 @pytest.mark.parametrize(("start", "new", "asks"), [
     (None, "enforce", False), (None, "audit", True), ("enforce", "standard", True),
     ("audit", "standard", False), ("off", "audit", False), ("audit", "off", True),
@@ -219,7 +248,7 @@ def test_a_rule_for_one_entry_is_compared_with_the_rule_it_has_now(page):
 
 @pytest.mark.parametrize(("name", "value"), [
     ("allow-host", "api.example.com"), ("ask-each-time", False), ("allow-path", "/tmp/x/.env"),
-    ("allow-shell", True), ("mode", "off"),
+    ("allow-shell", True), ("mode", "off"), ("allow-all", None),
 ])
 def test_everything_that_gives_more_asks(page, name, value):
     page.change(name, "openai", value, 403)

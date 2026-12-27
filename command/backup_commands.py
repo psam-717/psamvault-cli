@@ -32,7 +32,6 @@ app = typer.Typer(
     help="Back up your vault key (recovery kit) and check that you are recoverable",
 )
 
-_DESKTOP = Path.home() / "Desktop"
 
 
 @app.callback(invoke_without_command=True)
@@ -91,7 +90,8 @@ def _account_name(session: dict) -> str:
 
 
 def _default_kit_path() -> Path:
-    base = _DESKTOP if _DESKTOP.exists() else Path.home()
+    home = Path.home()
+    base = home / "Desktop" if (home / "Desktop").exists() else home
     return base / f"psamvault-key-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.json"
 
 

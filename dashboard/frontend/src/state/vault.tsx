@@ -31,7 +31,7 @@ type Vault = {
   setNotes: (change: (rows: Note[]) => Note[]) => void;
   loadPolicy: () => Promise<void>;
   /** One change to what agents may do. Asks for the login password when the server wants it. */
-  permit: (change: string, entry: string, value: unknown, words: { ask: string; done: string }) => Promise<void>;
+  permit: (change: string, entry: string, value: unknown, words: { ask: string; done: string | ((now: Policy) => string) }) => Promise<void>;
   ask: (question: Ask) => void;
   say: (text: string, undo?: () => void) => void;
   /** Say what went wrong, if anything did. */
@@ -155,7 +155,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       const answer = await post<{ state: Policy; undo: string | null }>("/policy", { change, entry, value });
       setPolicy(answer.state);
       const undo = answer.undo;
-      say(words.done, undo === null ? undefined : () => attempt(async () => {
+      say(typeof words.done === "string" ? words.done : words.done(answer.state), undo === null ? undefined : () => attempt(async () => {
         setPolicy((await post<{ state: Policy }>("/policy/undo", { token: undo })).state);
         say("Undone");
       }));

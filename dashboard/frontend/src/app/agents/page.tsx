@@ -49,7 +49,7 @@ export default function Agents() {
         <Empty className="border">
           <EmptyHeader>
             <EmptyTitle>No agents yet</EmptyTitle>
-            <EmptyDescription>An agent appears here once it starts a psamvault-mcp newer than 0.8.0. Update psamvault-mcp, then start a new session in your agent.</EmptyDescription>
+            <EmptyDescription>An agent appears here once it starts psamvault-mcp 0.9.0 or later. Update psamvault-mcp, then start a new session in your agent.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}

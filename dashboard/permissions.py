@@ -191,6 +191,22 @@ class _Change:
     fields: dict = field(default_factory=dict)
 
 
+def _allow_all(entry: str) -> None:
+    """List each action that is blocked now. The rule stays, and with it the sites and the asking."""
+    for tool, cell in _item(policy.load(), entry)["tools"].items():
+        if cell == "blocked":
+            policy.add_allow_tool(entry, tool)
+
+
+def _block_all(entry: str) -> None:
+    """The rule first, so that a write that fails halfway never leaves more access than before."""
+    now = _item(policy.load(), entry)
+    if now["effective_mode"] != mcp_use.MODE_ENFORCE:
+        policy.set_entry_modes([entry], mcp_use.MODE_ENFORCE)
+    for tool in list(now["listed"]):
+        policy.remove_allow_tool(entry, tool)
+
+
 def _change(name: str, entry: str, value: object) -> _Change:
     """One edit of policy.json, not made yet. The names are those of ``psamvault policy``."""
     text = value.strip() if isinstance(value, str) else ""
@@ -200,6 +216,10 @@ def _change(name: str, entry: str, value: object) -> _Change:
         return _Change(True, granted, lambda: policy.add_allow_tool(entry, text), {"tool": text})
     if name == "remove-tool":
         return _Change(False, revoked, lambda: policy.remove_allow_tool(entry, text), {"tool": text})
+    if name == "allow-all":
+        return _Change(True, granted, lambda: _allow_all(entry))
+    if name == "block-all":
+        return _Change(False, revoked, lambda: _block_all(entry))
     if name == "allow-host":
         return _Change(True, granted, lambda: policy.add_allow_host(entry, text), {"host": text.lower()})
     if name == "remove-host":
@@ -229,7 +249,7 @@ def _change(name: str, entry: str, value: object) -> _Change:
     )
 
 
-_FOR_ENTRY = {"allow-tool", "remove-tool", "allow-host", "remove-host", "ask-each-time", "mode"}
+_FOR_ENTRY = {"allow-tool", "remove-tool", "allow-all", "block-all", "allow-host", "remove-host", "ask-each-time", "mode"}
 _REJECTED = (
     policy.HostRejected, policy.ToolRejected, policy.McpUseRejected, policy.PathRejected,
     policy.PolicyDocumentError,

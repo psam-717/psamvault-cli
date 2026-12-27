@@ -32,7 +32,7 @@ Three things stay in the terminal: `pv configure`, `pv upgrade` and `pv uninstal
 
 ### Connected agents
 
-Each agent session starts its own psamvault-mcp, and that server writes down which agent it serves and that it is still running, in `~/.psamvault/agents/`. The page reads those files. This needs a psamvault-mcp newer than 0.8.0; older ones do not appear.
+Each agent session starts its own psamvault-mcp, and that server writes down which agent it serves and that it is still running, in `~/.psamvault/agents/`. The page reads those files. This needs psamvault-mcp 0.9.0 or later; older ones do not appear.
 
 | Status | Meaning |
 |---|---|

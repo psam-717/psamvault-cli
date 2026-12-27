@@ -99,11 +99,11 @@ function Permissions({ policy }: { policy: Policy }) {
             <TableBody>
               {shown.map((rule) => {
                 const key = `${rule.kind} ${rule.name}`;
-                const showPanel = rule.name === lastChosen && panelRule;
+                const showPanel = rule === panelRule;
                 return (
                   <Fragment key={key}>
                     <RuleRow rule={rule} chosen={rule === picked} choose={() => choose(rule.name)} />
-                    {showPanel && <DetailRow rule={panelRule} policy={policy} open={open} close={() => setChosen(null)} />}
+                    {showPanel && <DetailRow rule={rule} policy={policy} open={open} close={() => setChosen(null)} />}
                   </Fragment>
                 );
               })}
@@ -196,7 +196,6 @@ function Details({ rule, policy, close }: { rule: Rule; policy: Policy; close: (
   const locked = policy.read_only;
   const asks = rule.effective_mode === "enforce" || rule.effective_mode === "standard";
   const allowed = TOOLS.filter((tool) => open(rule.tools[tool.id]));
-  const own = TOOLS.filter((tool) => rule.tools[tool.id] === "you");
   const blocked = TOOLS.filter((tool) => rule.tools[tool.id] === "blocked");
   const canBlock = allowed.some((tool) => rule.tools[tool.id] !== "shared");
 
@@ -212,20 +211,15 @@ function Details({ rule, policy, close }: { rule: Rule; policy: Policy; close: (
     }));
   };
 
-  const allowAll = () => attempt(() => permit("mode", rule.name, "audit", {
-    ask: `Let agents use all of ${name}?`, done: `Agents may now use all of ${name}`,
+  const allowAll = () => attempt(() => permit("allow-all", rule.name, null, {
+    ask: `Let agents do all ${TOOLS.length} actions with ${name}?`, done: `Agents may now do all ${TOOLS.length} actions with ${name}`,
   }));
 
-  const blockAll = () => attempt(async () => {
-    for (const tool of own) {
-      await permit("remove-tool", rule.name, tool.id, { ask: "", done: `Agents can no longer ${tool.can(name)}` });
-    }
-    if (rule.effective_mode !== "enforce") {
-      await permit("mode", rule.name, "enforce", { ask: `Block agents from using ${name}?`, done: `Agents can no longer use ${name}` });
-    } else if (own.length) {
-      say(`Agents can no longer use ${name}`);
-    }
-  });
+  const blockAll = () => attempt(() => permit("block-all", rule.name, null, {
+    ask: "",
+    done: (now) => [...now.items, ...now.others].some((one) => one.name === rule.name && TOOLS.some((tool) => open(one.tools[tool.id])))
+      ? `Your permissions are removed, but a rule for the name “${name}” still allows some actions` : `Agents can no longer use ${name}`,
+  }));
 
   const setMode = (value: Mode | "") => {
     const looser = LOOSE[value || policy.mode] > LOOSE[rule.effective_mode];

@@ -60,6 +60,8 @@ def _policy_change(row: dict) -> str:
     return {
         "allow-tool": f"Allowed “{tool}”",
         "remove-tool": f"Stopped allowing “{tool}”",
+        "allow-all": "Allowed every action",
+        "block-all": "Blocked every action",
         "allow-host": f"Allowed sending it to {host}",
         "remove-host": f"Stopped sending it to {host}",
         "ask-each-time": "Asks you each time" if row.get("ask") else "No longer asks you each time",
