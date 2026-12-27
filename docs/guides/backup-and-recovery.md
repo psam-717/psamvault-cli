@@ -8,6 +8,8 @@ order: 40
 
 This page is a standalone runbook. Read it once *before* you need it: the moment you need it, you will be on a machine that has nothing.
 
+The commands here can also be done in the browser: run `pv dashboard`, then use the **Login and recovery** page, or **Restore from a backup** on the sign-in page. A new machine still needs `psamvault configure` first.
+
 ## What a backup actually backs up
 
 Your entries live on the server, encrypted under a key that stays the same — so losing a machine
