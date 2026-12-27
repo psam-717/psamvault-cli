@@ -69,14 +69,16 @@ def save_session(
     """
     SESSION_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
 
+    # The tokens last. A process that reads the new token then finds the new key beside it, and does
+    # not store an entry under a key that was just replaced.
     values = {
-        "session.access_token": access_token,
-        "session.refresh_token": refresh_token,
         "session.kdf_salt": kdf_salt,
         "session.vek": vek,
         "session.encrypted_vek": encrypted_vek,
         "session.vek_iv": vek_iv,
         _VERSION_KEY: str(auth_version),
+        "session.access_token": access_token,
+        "session.refresh_token": refresh_token,
     }
     for key, value in values.items():
         _set_password(key, value)

@@ -184,8 +184,9 @@ def ensure_session() -> dict:
             print_error(exc)
             raise typer.Exit(code=1)
         update_tokens(new_access, new_refresh)
-        session["access_token"] = new_access
-        session["refresh_token"] = new_refresh
+        # The rest is read again: if another process replaced the vault key in the meantime, the new
+        # tokens belong with the new key.
+        session = {**load_session(), "access_token": new_access, "refresh_token": new_refresh}
     return session
     
     
@@ -1006,6 +1007,30 @@ def rotate_key_envelope(
                 kdf_salt=kdf_salt,
                 auth_key=auth_key,
             ),
+        )
+        if response.status_code == 401:
+            return None
+        _handle_error(response)
+        return response.json()
+
+    result = _call(access_token)
+    if result is None:
+        return _refresh_and_retry(refresh_token, _call)
+    return result
+
+
+def rotate_vault_key(access_token: str, refresh_token: str, body: dict) -> dict:
+    """POST /auth/rotate-key: replace the vault key and everything under it, all or nothing.
+
+    Answers like a login. ``body`` is what ``rotation.prepare`` made.
+    """
+    def _call(token: str) -> dict:
+        response = _post(
+            f"{_base_url()}/auth/rotate-key",
+            headers=_auth_headers(token),
+            json=body,
+            # The whole vault travels in this one, and a timeout leaves the outcome open.
+            timeout=120,
         )
         if response.status_code == 401:
             return None

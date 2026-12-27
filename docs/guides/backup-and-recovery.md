@@ -10,7 +10,7 @@ This page is a standalone runbook. Read it once *before* you need it: the moment
 
 ## What a backup actually backs up
 
-Your entries live on the server, encrypted under a key that never changes — so losing a machine
+Your entries live on the server, encrypted under a key that stays the same — so losing a machine
 loses the **key**, not the data. A backup here therefore backs up the *key*:
 
 ```bash
@@ -200,16 +200,27 @@ Which one you want depends on what you stopped trusting:
 | You want another backup, or a kit on a second machine | `psamvault backup create` — adds a slot and revokes nothing |
 | The **passphrase** was exposed or is weak, or someone you shared it with no longer needs access | `psamvault backup rotate` — new passphrase, every other slot revoked, new kit |
 | **One** kit file leaked and you know which one | `psamvault backup revoke <slot-id>`, using the id from `psamvault backup status` |
-| The **kit file** itself leaked — whoever holds it holds your key | neither, which is the limitation below |
+| The **kit file** itself leaked, or a recovery code, or a machine with your session on it | `psamvault rotate-key` — a new vault key, so that copy opens nothing |
 
 `rotate` never asks for the old passphrase (your session already holds the vault key), so it is
 also how you replace a passphrase you have forgotten. `create`, `rotate` and `revoke` do ask for your
 **login** password, and the server checks it, so a stolen session cannot change your backups.
 
-> **Known limitation:** rotation revokes the *server-side* copy, but the vault key itself never
-> changes — so a kit file you already copied still holds key material that works. Destroy the
-> copies you no longer trust. True revocation needs the key itself rotated and every entry
-> re-encrypted, which is not implemented yet.
+> `backup rotate` revokes the *server-side* copy and leaves the vault key as it is, so a kit file
+> someone already copied still holds a key that works. `psamvault rotate-key` replaces the key itself.
+
+## When a copy of the key got out
+
+```bash
+psamvault rotate-key --dry-run          # checks every entry, changes nothing
+psamvault rotate-key
+```
+
+This makes a new vault key, re-encrypts every entry with it, and replaces your backups and recovery
+codes. The kit that leaked still opens with its passphrase, to a key that decrypts nothing you have now.
+You get a new kit file and 8 new codes, and your other machines need `psamvault login`. If the kit was
+out there for a while, change the passwords in the vault that matter: they may have been read before.
+Details: [`psamvault rotate-key`](../reference/commands.md#psamvault-rotate-key).
 
 ## Forgot the passphrase, but you still have a working machine
 

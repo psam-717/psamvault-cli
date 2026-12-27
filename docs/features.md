@@ -42,7 +42,7 @@ Eight one-time codes you generate while logged in, each of which encrypts your V
 
 ## Backup and recovery
 
-A backup here backs up the **key**, not the data: your entries live on the server, encrypted under a key that never changes. `psamvault backup create` stores a passphrase-protected copy of that key in two independent places — a server-side slot and a portable kit file. Reach for it before you lose a machine, and verify it while you still have one. Full detail: [Backup and recovery](guides/backup-and-recovery.md).
+A backup here backs up the **key**, not the data: your entries live on the server, encrypted under a key that stays the same until you replace it with `psamvault rotate-key`. `psamvault backup create` stores a passphrase-protected copy of that key in two independent places — a server-side slot and a portable kit file. Reach for it before you lose a machine, and verify it while you still have one. Full detail: [Backup and recovery](guides/backup-and-recovery.md).
 
 ## Export and import (a data dump)
 

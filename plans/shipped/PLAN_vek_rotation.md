@@ -1,6 +1,12 @@
 # Vault Key Rotation — make a leaked kit stop working
 
-**Status:** 🟡 READY — decisions locked 2026-09-21, no code written yet
+**Status:** built for 0.10.0, on top of encryption v2 (2026-12-24)
+
+**What differs from this plan:** entries are listed by id with the IV they had, not by name, so an entry
+changed on another machine is caught and not overwritten; the request carries `auth_key`, because a stolen
+session must not be enough; it needs a version 2 account; it answers with the new session, so there is no
+second login; a lost answer is looked up instead of reported as a failure; and entry writes take a lock, so
+none is stored under the old key during the swap. `expected_generation` was not added.
 
 **Proposed by:** User (psam)
 **Date:** 2026-09-21

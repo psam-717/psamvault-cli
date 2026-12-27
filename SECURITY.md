@@ -76,8 +76,8 @@ old one after that:
 
 - That login sends the old value one last time. The new keys are not derived from it, so a server that
   kept it, then or years ago, cannot compute `wrap`. It could have opened the vault key **before** the
-  move, and the vault key itself does not change. If you think the server was compromised back then,
-  the entries it could read then are the exposure.
+  move, and the move keeps the vault key. If you think the server was compromised back then, run
+  `psamvault rotate-key`. What it could read before that stays read.
 - Your old recovery codes are deleted. Make new ones with `psamvault generate-codes`.
 - A backup made before 0.9 still works, and restoring from it sends its passphrase. psamvault does that
   only when you run `psamvault restore --old-backup` or use the old kit file, never because the server
@@ -94,7 +94,8 @@ An entry written by 0.9 or later is encrypted together with your account id, its
 its name and login URL are sealed inside. If the server answers a request for `github.com` with the
 entry of another site, or moves one entry's contents into another, the entry does not decrypt and nothing is
 shown. An entry stored by an older version is not bound until you update it, and a server that kept a
-copy of one can still answer with it in place of another. The server can also hide an entry or return an
+copy of one can still answer with it in place of another. `psamvault rotate-key` binds every entry, and
+the kept copies no longer decrypt. The server can also hide an entry or return an
 older version of the same one, and the client cannot tell.
 
 psamvault 0.5.5 to 0.8.0 also sent the notes on API keys in plaintext, beside the encrypted copy.
@@ -206,12 +207,15 @@ real boundary; it costs the ability to share a session between the human and the
 
 ## Known limitations
 
-- **Rotating a backup passphrase does not invalidate a kit file that was already copied.** The VEK
-  never changes, so a copy taken before a rotation still carries usable key material. Rotation
-  revokes the *server* slot, and the CLI refuses a revoked slot while online; destroying the copies
-  you no longer trust is on you. (`psamvault backup rotate` is the right command when it is the
-  passphrase that leaked; nothing today disarms a kit file that was copied before it.) Real
-  revocation requires rotating the VEK and re-encrypting every entry, which is not implemented.
+- **Rotating a backup passphrase does not invalidate a kit file that was already copied.** It leaves
+  the VEK as it is, so a copy taken before still carries a key that works. It revokes the *server* slot,
+  and the CLI refuses a revoked slot while online. `psamvault backup rotate` is the right command when
+  only the passphrase leaked. When a kit, a recovery code or a machine is in the wrong hands, use
+  `psamvault rotate-key`.
+- **`psamvault rotate-key` stops old copies of the key, not old copies of the data.** It makes a new VEK,
+  re-encrypts every entry, and replaces the login's wrap, the backups and the recovery codes in one
+  transaction. Someone who has the old VEK and an old copy of the database (a server backup, for example)
+  can still decrypt that copy. Change the passwords that matter.
 - A kit file is not a data backup. If the server's data were lost, the kit would restore access to
   nothing — keep a `psamvault export` dump as well.
 

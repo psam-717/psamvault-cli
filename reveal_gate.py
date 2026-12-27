@@ -34,7 +34,7 @@ the print, the same way ``get`` does.
         exit_error(exc)
 
 Gated actions: ``get``, ``ak-get``, ``note-get``, ``export --plaintext``,
-``generate`` (when it prints), ``generate-codes``, ``restore-codes``, plus
+``generate`` (when it prints), ``generate-codes``, ``restore-codes``, ``rotate-key``, plus
 ``--copy`` on a per-entry reveal (the clipboard is a reveal). The dashboard
 uses those same action names. ``generate --save`` without ``--show`` is not
 gated. Discovery is never gated: ``list``, ``site-list``, ``ak-list``,
