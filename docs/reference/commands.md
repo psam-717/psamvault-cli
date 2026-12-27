@@ -258,7 +258,7 @@ Permanently delete a vault entry.
 psamvault delete github.com
 ```
 
-Permanent — prompts for confirmation first.
+Permanent — prompts for confirmation first. Its rules in `policy.json` go too (tools, hosts, `ask_each_time`, its own mode, and its place in `allow_entries`), so an entry saved later under that name starts with none. They stay when an API key or another site has the same name. Rules set for only the last part of a project key's name stay, because they cover every key that ends in it. If `policy.json` can't be read, the entry is still deleted and the command says that the rules were not removed.
 
 **When to run it:** when the account is gone. There is no undo; the entry is removed on the server.
 
@@ -424,7 +424,7 @@ psamvault ak-delete openai-prod
 psamvault ak-delete "atlas/.env/MY_CUSTOM_KEY"
 ```
 
-Permanent — prompts for confirmation first, using the stored name. A leaf name deletes the one live row when backup copies share that leaf. This action cannot be undone.
+Permanent — prompts for confirmation first, using the stored name. A leaf name deletes the one live row when backup copies share that leaf. This action cannot be undone. Its rules in `policy.json` go too (tools, hosts, `ask_each_time`, its own mode, and its place in `allow_entries`), so an entry saved later under that name starts with none. They stay when a site or another key has the same name. Rules set for only the last part of a project key's name stay, because they cover every key that ends in it. If `policy.json` can't be read, the entry is still deleted and the command says that the rules were not removed.
 
 **When to run it:** when a key is retired. There is no undo.
 
