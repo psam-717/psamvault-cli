@@ -27,7 +27,7 @@
 
 ## Fixed
 
-- The dashboard's "Login and recovery" page loaded slowly because it fetched the profile, recovery codes and backup slots from the server one after another. They are now fetched together.
+- The dashboard's "Login and recovery" page loaded slowly because it fetched the profile, recovery codes and backup slots from the server one after another. They are now fetched together, and the page opens at once with the last answer while it is checked again.
 - The dashboard's first action failed once with "session has expired" after another psamvault had renewed the login or replaced the vault key. It now reads the login again by itself.
 - Opening the dashboard an hour or more after psamvault was last used could say "Your login has ended" while the login was fine. The page asked for passwords and keys at the same time, and both tried to renew the login with a token that works once.
 - After `psamvault logout` in a terminal, an open dashboard kept working for up to an hour. It now asks for a sign-in.

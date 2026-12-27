@@ -1,14 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { type Account, get } from "./api";
+import { useEffect } from "react";
+import type { Account } from "./api";
 import { useVault } from "./vault";
 
-/** Read from the server each time a page needs it, because a terminal can change it. */
+/** Read again when a page needs it, because a terminal can change it. The last answer shows at once. */
 export function useAccount(): [Account | null, () => Promise<void>] {
-  const { attempt } = useVault();
-  const [account, setAccount] = useState<Account | null>(null);
-  const load = useCallback(() => attempt(async () => setAccount(await get<Account>("/account"))), [attempt]);
-  useEffect(() => { load(); }, [load]);
-  return [account, load];
+  const { account, loadAccount, attempt } = useVault();
+  useEffect(() => { void attempt(loadAccount); }, [attempt, loadAccount]);
+  return [account, loadAccount];
 }
