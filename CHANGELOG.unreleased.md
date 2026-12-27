@@ -22,6 +22,7 @@
 ## Changed
 
 - The dashboard's pages are built with Next.js and shadcn/ui components. Nothing changes for installing: the built pages come with the package.
+- Agent permissions now show a short access summary for each password and key. Select one to see its actions in a labelled list and change them, with Allow all and Block all shortcuts.
 
 ## Fixed
 
