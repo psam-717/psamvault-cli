@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, X } from "lucide-react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, type CSSProperties } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -39,12 +39,23 @@ function Permissions({ policy }: { policy: Policy }) {
   const { permit, attempt } = useVault();
   const wanted = useSearchParams().get("for");
   const [chosen, setChosen] = useState(wanted);
+  const [lastChosen, setLastChosen] = useState(wanted);
   const [query, setQuery] = useState("");
   const locked = policy.read_only;
   const rules = [...policy.items, ...policy.others].sort((a, b) => title(a).localeCompare(title(b)));
   const text = query.trim().toLowerCase();
   const shown = rules.filter((rule) => rule.name.toLowerCase().includes(text));
   const picked = rules.find((rule) => rule.name === chosen);
+  const panelRule = picked ?? rules.find((rule) => rule.name === lastChosen);
+  const open = Boolean(picked);
+  const choose = (name: string) => {
+    if (chosen === name) {
+      setChosen(null);
+      return;
+    }
+    setChosen(name);
+    setLastChosen(name);
+  };
 
   const setMode = (mode: Mode) => {
     if (mode === policy.mode) return;
@@ -75,7 +86,10 @@ function Permissions({ policy }: { policy: Policy }) {
           {rules.length > 8 && <Search label="Search passwords and keys" value={query} change={setQuery} />}
         </div>
         <p className="text-sm text-muted-foreground">Select a password or key to see and change what agents may do with it.</p>
-        <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start gap-6", picked && "xl:grid-cols-[minmax(0,1fr)_20rem]")}>
+        <div
+          className="grid grid-cols-[minmax(0,1fr)] items-start transition-[grid-template-columns] duration-300 ease-out xl:grid-cols-[minmax(0,1fr)_var(--side,0rem)]"
+          style={{ "--side": open ? "21.5rem" : "0rem" } as CSSProperties}
+        >
           <div className="overflow-hidden rounded-2xl border bg-card">
             <Table>
               <TableHeader>
@@ -86,12 +100,20 @@ function Permissions({ policy }: { policy: Policy }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shown.map((rule) => <RuleRow key={`${rule.kind} ${rule.name}`} rule={rule} chosen={rule === picked} choose={() => setChosen(rule.name)} />)}
+                {shown.map((rule) => <RuleRow key={`${rule.kind} ${rule.name}`} rule={rule} chosen={rule === picked} choose={() => choose(rule.name)} />)}
               </TableBody>
             </Table>
             {!shown.length && <Empty><EmptyDescription>{text ? "Nothing here matches that." : "Save a password or key first. Its rules appear here."}</EmptyDescription></Empty>}
           </div>
-          {picked && <Details key={picked.name} rule={picked} policy={policy} close={() => setChosen(null)} />}
+          <div
+            aria-hidden={!open}
+            inert={!open}
+            className={cn("grid min-w-0 overflow-hidden transition-[grid-template-rows] duration-300 ease-out", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
+          >
+            <div className={cn("min-h-0 overflow-hidden pt-6 transition-[opacity,transform] duration-300 ease-out xl:min-w-[21.5rem] xl:pt-0 xl:pl-6", open ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0")}>
+              {panelRule && <Details key={panelRule.name} rule={panelRule} policy={policy} close={() => setChosen(null)} />}
+            </div>
+          </div>
         </div>
       </section>
       <Files policy={policy} />

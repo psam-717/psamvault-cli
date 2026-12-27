@@ -58,7 +58,7 @@ function Log({ rows }: { rows: Happened[] }) {
         </TableHeader>
         <TableBody>
           {visible.map((row, index) => (
-            <TableRow key={`${row.at} ${index}`}>
+            <TableRow key={`${row.at} ${index}`} className="row-enter" style={{ animationDelay: `${(index % 5) * 30}ms` }}>
               <TableCell className="pl-4 text-muted-foreground">{when(row.at)}</TableCell><TableCell>{who(row)}</TableCell>
               <TableCell className="whitespace-normal">{row.what}</TableCell><TableCell className="whitespace-normal wrap-anywhere">{row.entry}</TableCell>
               <TableCell>

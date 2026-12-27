@@ -105,8 +105,8 @@ export function SecretPage({ words, items, kind, secretField, filter, filtered, 
             </TableRow>
           </TableHeader>
           <TableBody>
-            {visible.map((one) => (
-              <TableRow key={one.name}>
+            {visible.map((one, index) => (
+              <TableRow key={one.name} className="row-enter" style={{ animationDelay: `${(index % 5) * 30}ms` }}>
                 <TableHead scope="row" className="h-auto py-2 pl-4 whitespace-normal">
                   <button type="button" className="w-full rounded-md py-1 text-left wrap-anywhere outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => show("view", one)}>
                     {one.title}
