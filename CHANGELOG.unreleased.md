@@ -22,7 +22,7 @@
 ## Changed
 
 - The dashboard's pages are built with Next.js and shadcn/ui components. Nothing changes for installing: the built pages come with the package.
-- Agent permissions now show a short access summary for each password and key. Select one to see its actions in a labelled list and change them, with Allow all and Block all shortcuts. Selecting the same row again closes the side panel.
+- Agent permissions now show a short access summary for each password and key. Select one to open its actions just under that row in a labelled list and change them, with Allow all and Block all shortcuts. Selecting the same row again closes the details panel.
 - The theme selector on Settings uses the animated tabs from coss.com/ui.
 
 ## Fixed

@@ -2,10 +2,9 @@
 
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, X } from "lucide-react";
-import { Suspense, useEffect, useState, type CSSProperties } from "react";
+import { Fragment, Suspense, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
@@ -86,34 +85,29 @@ function Permissions({ policy }: { policy: Policy }) {
           {rules.length > 8 && <Search label="Search passwords and keys" value={query} change={setQuery} />}
         </div>
         <p className="text-sm text-muted-foreground">Select a password or key to see and change what agents may do with it.</p>
-        <div
-          className="grid grid-cols-[minmax(0,1fr)] items-start transition-[grid-template-columns] duration-300 ease-out xl:grid-cols-[minmax(0,1fr)_var(--side,0rem)]"
-          style={{ "--side": open ? "21.5rem" : "0rem" } as CSSProperties}
-        >
-          <div className="overflow-hidden rounded-2xl border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col" className="pl-4">Password or key</TableHead>
-                  <TableHead scope="col">Agent access</TableHead>
-                  <TableHead scope="col" className="w-0 pr-4"><span className="sr-only">Manage</span></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {shown.map((rule) => <RuleRow key={`${rule.kind} ${rule.name}`} rule={rule} chosen={rule === picked} choose={() => choose(rule.name)} />)}
-              </TableBody>
-            </Table>
-            {!shown.length && <Empty><EmptyDescription>{text ? "Nothing here matches that." : "Save a password or key first. Its rules appear here."}</EmptyDescription></Empty>}
-          </div>
-          <div
-            aria-hidden={!open}
-            inert={!open}
-            className={cn("grid min-w-0 overflow-hidden transition-[grid-template-rows] duration-300 ease-out", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
-          >
-            <div className={cn("min-h-0 overflow-hidden pt-6 transition-[opacity,transform] duration-300 ease-out xl:min-w-[21.5rem] xl:pt-0 xl:pl-6", open ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0")}>
-              {panelRule && <Details key={panelRule.name} rule={panelRule} policy={policy} close={() => setChosen(null)} />}
-            </div>
-          </div>
+        <div className="overflow-hidden rounded-2xl border bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" className="pl-4">Password or key</TableHead>
+                <TableHead scope="col">Agent access</TableHead>
+                <TableHead scope="col" className="w-0 pr-4"><span className="sr-only">Manage</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((rule) => {
+                const key = `${rule.kind} ${rule.name}`;
+                const showPanel = rule.name === lastChosen && panelRule;
+                return (
+                  <Fragment key={key}>
+                    <RuleRow rule={rule} chosen={rule === picked} choose={() => choose(rule.name)} />
+                    {showPanel && <DetailRow rule={panelRule} policy={policy} open={open} close={() => setChosen(null)} />}
+                  </Fragment>
+                );
+              })}
+            </TableBody>
+          </Table>
+          {!shown.length && <Empty><EmptyDescription>{text ? "Nothing here matches that." : "Save a password or key first. Its rules appear here."}</EmptyDescription></Empty>}
         </div>
       </section>
       <Files policy={policy} />
@@ -158,7 +152,34 @@ function RuleRow({ rule, chosen, choose }: { rule: Rule; chosen: boolean; choose
         <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
       </TableCell>
       <TableCell className="w-0 py-2 pr-4 text-right text-muted-foreground">
-        <ChevronRight aria-hidden="true" className={cn("ml-auto size-4", chosen && "text-foreground")} />
+        <ChevronRight aria-hidden="true" className={cn("ml-auto size-4 transition-transform duration-200", chosen && "rotate-90 text-foreground")} />
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function DetailRow({ rule, policy, open, close }: { rule: Rule; policy: Policy; open: boolean; close: () => void }) {
+  const [grown, setGrown] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setGrown(false);
+      return;
+    }
+    const frame = requestAnimationFrame(() => setGrown(true));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+  return (
+    <TableRow className="border-0 hover:bg-transparent">
+      <TableCell colSpan={3} className="p-0 whitespace-normal">
+        <div
+          aria-hidden={!open}
+          inert={!open}
+          className={cn("grid overflow-hidden transition-[grid-template-rows] duration-300 ease-out", open && grown ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
+        >
+          <div className={cn("min-h-0 overflow-hidden border-t bg-muted/20 transition-[opacity,transform] duration-300 ease-out", open && grown ? "translate-y-0 opacity-100" : "-translate-y-2 opacity-0")}>
+            <Details rule={rule} policy={policy} close={close} />
+          </div>
+        </div>
       </TableCell>
     </TableRow>
   );
@@ -216,77 +237,79 @@ function Details({ rule, policy, close }: { rule: Rule; policy: Policy; close: (
   });
 
   return (
-    <aside aria-label={name}>
-      <Card>
-        <CardHeader>
-          <CardTitle className="wrap-anywhere"><h2>{name}</h2></CardTitle>
-          {rule.project && <CardDescription>{about({ ...rule, mode: "", asks: false })}</CardDescription>}
-          <CardAction className="-mt-1.5"><IconButton label="Close details" tip="Close" onClick={close}><X /></IconButton></CardAction>
-        </CardHeader>
-        <CardContent className="grid gap-5">
+    <aside aria-label={name} className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-8">
+      <div className="flex items-start justify-between gap-3 lg:col-span-2">
+        <div className="grid gap-1">
+          <h2 className="wrap-anywhere text-base font-medium">{name}</h2>
+          {rule.project && <p className="text-sm text-muted-foreground">{about({ ...rule, mode: "", asks: false })}</p>}
+        </div>
+        <IconButton label="Close details" tip="Close" onClick={close}><X /></IconButton>
+      </div>
+      <div className="grid content-start gap-5">
+        <div className="grid gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="font-medium">What agents can do</strong>
+            <div className="flex items-center gap-1">
+              <Button type="button" variant="outline" size="xs" disabled={locked || !blocked.length} onClick={allowAll}>Allow all</Button>
+              <Button type="button" variant="outline" size="xs" disabled={locked || !canBlock} onClick={blockAll}>Block all</Button>
+            </div>
+          </div>
           <div className="grid gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <strong className="font-medium">What agents can do</strong>
-              <div className="flex items-center gap-1">
-                <Button type="button" variant="outline" size="xs" disabled={locked || !blocked.length} onClick={allowAll}>Allow all</Button>
-                <Button type="button" variant="outline" size="xs" disabled={locked || !canBlock} onClick={blockAll}>Block all</Button>
-              </div>
-            </div>
-            <div className="grid gap-3">
-              {TOOLS.map((tool) => {
-                const cell = rule.tools[tool.id];
-                const label = `${name}: ${tool.label}, ${open(cell) ? "allowed" : "blocked"}`;
-                const why = cell === "you" ? "Allowed by you" : cell === "rule" ? "Allowed by a rule" : cell === "shared" ? "Allowed by a rule for this name" : "Blocked";
-                return (
-                  <Field key={tool.id} orientation="horizontal" className="items-center gap-3">
-                    <FieldContent>
-                      <FieldLabel htmlFor={`tool-${tool.id}`}>{tool.label}</FieldLabel>
-                      <FieldDescription className="text-xs">{why}</FieldDescription>
-                    </FieldContent>
-                    <Checkbox id={`tool-${tool.id}`} className={tint(cell)} checked={open(cell)} aria-label={label} disabled={locked} onCheckedChange={() => flip(tool)} />
-                  </Field>
-                );
-              })}
-            </div>
+            {TOOLS.map((tool) => {
+              const cell = rule.tools[tool.id];
+              const label = `${name}: ${tool.label}, ${open(cell) ? "allowed" : "blocked"}`;
+              const why = cell === "you" ? "Allowed by you" : cell === "rule" ? "Allowed by a rule" : cell === "shared" ? "Allowed by a rule for this name" : "Blocked";
+              return (
+                <Field key={tool.id} orientation="horizontal" className="items-center gap-3">
+                  <FieldContent>
+                    <FieldLabel htmlFor={`tool-${tool.id}`}>{tool.label}</FieldLabel>
+                    <FieldDescription className="text-xs">{why}</FieldDescription>
+                  </FieldContent>
+                  <Checkbox id={`tool-${tool.id}`} className={tint(cell)} checked={open(cell)} aria-label={label} disabled={locked} onCheckedChange={() => flip(tool)} />
+                </Field>
+              );
+            })}
           </div>
-          <Field>
-            <FieldLabel htmlFor="rule">Rule for this one</FieldLabel>
-            <NativeSelect id="rule" className="w-full" value={rule.mode} disabled={locked} onChange={(event) => setMode(event.target.value as Mode | "")}>
-              <NativeSelectOption value="">Same as everywhere</NativeSelectOption>
-              {MODES.filter((mode) => mode.id !== "standard").map((mode) => <NativeSelectOption key={mode.id} value={mode.id}>{mode.label}</NativeSelectOption>)}
-            </NativeSelect>
-          </Field>
-          <Field orientation="horizontal">
-            <FieldContent>
-              <FieldLabel htmlFor="asks">Ask me in the chat each time</FieldLabel>
-              <FieldDescription>
-                {rule.asks && !rule.ask ? `Set by the rule for the name “${name}”, which covers every project.`
-                  : asks ? "The agent waits for your yes before it uses this."
-                  : `Has no effect while the rule is “${modeName(rule.effective_mode)}”.`}
-              </FieldDescription>
-            </FieldContent>
-            <Switch
-              id="asks" checked={rule.asks} disabled={locked || (rule.asks && !rule.ask)}
-              onCheckedChange={() => attempt(() => permit("ask-each-time", rule.name, !rule.ask, {
-                ask: `Stop asking about ${name}?`, done: rule.ask ? `Agents no longer ask before using ${name}` : `Agents will ask before using ${name}`,
-              }))}
-            />
-          </Field>
-          <div className="grid gap-2">
-            <strong className="font-medium">Sites it may be sent to</strong>
-            <div className="flex justify-between gap-3">
-              {rule.kind === "site" ? <span className="font-mono text-xs/5 wrap-anywhere">{rule.name}</span> : <span>The service’s own addresses</span>}<span className="text-muted-foreground">Always</span>
-            </div>
-            {rule.hosts.map((host) => (
-              <div className="flex items-center justify-between gap-3" key={host}>
-                <span className="font-mono text-xs wrap-anywhere">{host}</span>
-                <Button variant="ghost" size="sm" disabled={locked} aria-label={`Remove ${host}`} onClick={() => attempt(() => permit("remove-host", rule.name, host, { ask: "", done: `${name} can no longer be sent to ${host}` }))}>Remove</Button>
-              </div>
-            ))}
-            <div><Button variant="outline" size="sm" disabled={locked} onClick={addSite}>Add a site</Button></div>
+        </div>
+      </div>
+      <div className="grid content-start gap-5">
+        <Field>
+          <FieldLabel htmlFor="rule">Rule for this one</FieldLabel>
+          <NativeSelect id="rule" className="w-full" value={rule.mode} disabled={locked} onChange={(event) => setMode(event.target.value as Mode | "")}>
+            <NativeSelectOption value="">Same as everywhere</NativeSelectOption>
+            {MODES.filter((mode) => mode.id !== "standard").map((mode) => <NativeSelectOption key={mode.id} value={mode.id}>{mode.label}</NativeSelectOption>)}
+          </NativeSelect>
+        </Field>
+        <Field orientation="horizontal">
+          <FieldContent>
+            <FieldLabel htmlFor="asks">Ask me in the chat each time</FieldLabel>
+            <FieldDescription>
+              {rule.asks && !rule.ask ? `Set by the rule for the name “${name}”, which covers every project.`
+                : asks ? "The agent waits for your yes before it uses this."
+                : `Has no effect while the rule is “${modeName(rule.effective_mode)}”.`}
+            </FieldDescription>
+          </FieldContent>
+          <Switch
+            id="asks" checked={rule.asks} disabled={locked || (rule.asks && !rule.ask)}
+            onCheckedChange={() => attempt(() => permit("ask-each-time", rule.name, !rule.ask, {
+              ask: `Stop asking about ${name}?`, done: rule.ask ? `Agents no longer ask before using ${name}` : `Agents will ask before using ${name}`,
+            }))}
+          />
+        </Field>
+        <div className="grid gap-2">
+          <strong className="font-medium">Sites it may be sent to</strong>
+          <div className="flex justify-between gap-3">
+            {rule.kind === "site" ? <span className="font-mono text-xs/5 wrap-anywhere">{rule.name}</span> : <span>The service’s own addresses</span>}<span className="text-muted-foreground">Always</span>
           </div>
-        </CardContent>
-      </Card>
+          {rule.hosts.map((host) => (
+            <div className="flex items-center justify-between gap-3" key={host}>
+              <span className="font-mono text-xs wrap-anywhere">{host}</span>
+              <Button variant="ghost" size="sm" disabled={locked} aria-label={`Remove ${host}`} onClick={() => attempt(() => permit("remove-host", rule.name, host, { ask: "", done: `${name} can no longer be sent to ${host}` }))}>Remove</Button>
+            </div>
+          ))}
+          <div><Button variant="outline" size="sm" disabled={locked} onClick={addSite}>Add a site</Button></div>
+        </div>
+      </div>
     </aside>
   );
 }
