@@ -9,9 +9,9 @@ import { type Account, post } from "@/state/api";
 import { useVault } from "@/state/vault";
 
 const LOGIN: Blank = { id: "password", label: "Login password", type: "password" };
-const passphrase = (label: string): Blank[] => [
+const passphrase = (label: string, again: string): Blank[] => [
   { id: "passphrase", label, type: "password" },
-  { id: "confirm", label: "Type it again", type: "password" },
+  { id: "confirm", label: again, type: "password" },
 ];
 
 function aboutBackups({ backups }: Account): string {
@@ -35,7 +35,7 @@ export default function Recovery() {
     fields: [
       { id: "current", label: "Current password", type: "password" },
       { id: "password", label: "New password", type: "password" },
-      { id: "confirm", label: "Type it again", type: "password" },
+      { id: "confirm", label: "Type the new password again", type: "password" },
     ],
     ok: "Change password",
     run: async (typed) => {
@@ -64,7 +64,7 @@ export default function Recovery() {
   const backup = (replace: boolean) => ask({
     title: replace ? "Change the backup passphrase" : "Add a backup",
     text: `Choose a passphrase of at least 12 characters. You’ll need it with the kit file on a new computer.${replace ? " Your earlier backups stop working." : ""}`,
-    fields: [LOGIN, ...passphrase("New backup passphrase")],
+    fields: [LOGIN, ...passphrase("New backup passphrase", "Type the backup passphrase again")],
     ok: replace ? "Change passphrase" : "Create backup",
     busy: "Locking the backup. This takes a few seconds.",
     run: async (typed) => {
@@ -90,7 +90,7 @@ export default function Recovery() {
   const replaceKey = () => ask({
     title: "Replace your vault key?",
     text: "Old backups and recovery codes stop working, and your other computers are signed out. Either all of it happens or none of it.",
-    fields: [LOGIN, ...passphrase("New backup passphrase")],
+    fields: [LOGIN, ...passphrase("New backup passphrase", "Type the backup passphrase again")],
     ok: "Replace key",
     busy: "Locking every item with the new key. Keep this page open.",
     run: async (typed) => {
@@ -105,7 +105,7 @@ export default function Recovery() {
   const exportAll = () => ask({
     title: "Export your vault",
     text: "The file is encrypted with this passphrase. You need the same one to import it.",
-    fields: [LOGIN, ...passphrase("Passphrase for the file")],
+    fields: [LOGIN, ...passphrase("Passphrase for the file", "Type the file passphrase again")],
     ok: "Export",
     busy: "Reading every item.",
     run: async (typed) => {
