@@ -1,5 +1,6 @@
 import subprocess
 import sys
+import time
 import typer
 
 from session import SESSION_DIR, set_last_seen_version
@@ -165,6 +166,10 @@ def _upgrade_source() -> None:
 
 # ── PyPI track (pipx / uv tool, in place) ───────────────────────────────────
 
+#: Seconds before each new try while the package list does not have a release yet.
+LISTING_WAITS = (10, 20, 30)
+_wait = time.sleep
+
 
 def _run_tool(argv: list[str]):
     """Run an upgrade command, returning None when the tool is not installed."""
@@ -172,6 +177,26 @@ def _run_tool(argv: list[str]):
         return subprocess.run(list(argv), check=False)
     except FileNotFoundError:
         return None
+
+
+def _retry_until_listed(argv: list[str], latest: str, manager: str) -> str | None:
+    """Repeat an upgrade that found nothing newer. Returns the version it left installed.
+
+    PyPI serves the answer psamvault reads and the package list that pipx and uv read from
+    separate caches. For a short time after a release only the first has the new version, and
+    the tool then exits 0 without changing anything.
+    """
+    landed = manager_version(manager)
+    for wait in LISTING_WAITS:
+        if not landed or version_tuple(landed) >= version_tuple(latest):
+            break
+        typer.echo(f"\n  {manager} does not see v{latest} yet. Trying again in {wait} seconds...")
+        _wait(wait)
+        result = _run_tool(argv)
+        if result is None or result.returncode != 0:
+            break
+        landed = manager_version(manager)
+    return landed
 
 
 def _recreate_or_explain(latest: str, info: InstallInfo, *, reason: str) -> None:
@@ -278,7 +303,17 @@ def _upgrade_pypi() -> None:
             latest, info, reason=f"{info.manager} upgrade failed (exit code {result.returncode})"
         )
 
-    landed = manager_version(info.manager)
+    from_pypi = info.source in ("", "psamvault")  # any other source can stay behind for good
+    landed = _retry_until_listed(argv, latest, info.manager) if from_pypi else manager_version(info.manager)
+    if from_pypi and landed and version_tuple(landed) < version_tuple(latest):
+        typer.echo(
+            f"\n  Error: {info.manager} still finds v{landed} as the newest version. psamvault was not\n"
+            f"  changed. If v{latest} came out in the last few minutes, run  psamvault upgrade  again\n"
+            "  in about 10 minutes. If it was out before that, run this after this command exits:\n"
+            f"    {recreate_install_command(info.manager, latest)}\n",
+            err=True,
+        )
+        raise typer.Exit(code=1)
     if not landed or version_tuple(landed) < version_tuple(latest):
         detail = (
             f" (recorded source: {info.source})" if info.source not in ("", "psamvault") else ""

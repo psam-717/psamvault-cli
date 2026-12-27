@@ -888,6 +888,8 @@ psamvault upgrade
 
 Upgrades in place through the tool that owns the install — pipx, or `uv tool`. If the owning tool is not on your PATH, instructions are printed instead.
 
+Right after a release, PyPI can name the new version before pipx and uv can find it. The command then tries again for up to a minute. If that is not enough, nothing has changed: run it again in about 10 minutes.
+
 The command detects whether you are on a pipx install, a `uv tool` install or a source checkout and takes the matching path — including a pre-update snapshot of your psamvault state, stashing of local changes, and rollback hints. See [Upgrading](../guides/upgrading.md).
 
 **When to run it:** when a new version is out, or when the update notice tells you one is.

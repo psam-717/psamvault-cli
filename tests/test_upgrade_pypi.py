@@ -65,6 +65,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(uc, "manager_version", lambda mgr, pkg="psamvault": "0.5.7")
     monkeypatch.setattr(uc, "running_from_venv", lambda venv, executable=None: True)
     monkeypatch.setattr("typer.confirm", lambda msg: True)
+    monkeypatch.setattr(uc, "_wait", lambda seconds: None)
     seen = []
     monkeypatch.setattr(uc, "set_last_seen_version", seen.append)
     return seen
@@ -176,6 +177,53 @@ def test_upgrade_pypi_explains_a_version_that_did_not_move(wired, monkeypatch, c
     assert "test.pypi.org" in err
     assert "pipx install --force psamvault==0.5.7" in err
     assert wired == []
+
+
+@pytest.mark.parametrize("manager", ["pipx", "uv"])
+def test_upgrade_pypi_retries_in_place_until_the_release_is_listed(wired, monkeypatch, capsys, manager):
+    """Right after a release the tool exits 0 and changes nothing (issue 140)."""
+    monkeypatch.setattr(uc, "install_info", lambda pkg="psamvault": _info(manager=manager))
+    versions = ["0.5.6", "0.5.6", "0.5.7"]
+    monkeypatch.setattr(uc, "manager_version", lambda mgr, pkg="psamvault": versions.pop(0))
+    waits, calls = [], []
+    monkeypatch.setattr(uc, "_wait", waits.append)
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    uc._upgrade_pypi()
+
+    assert calls == [uc.in_place_upgrade_argv(manager)] * 3
+    assert waits == [10, 20]
+    out = capsys.readouterr()
+    assert "upgraded to v0.5.7" in out.out
+    assert "--force" not in out.out + out.err
+    assert wired == ["0.5.7"]
+
+
+def test_upgrade_pypi_says_to_wait_when_the_release_stays_unlisted(wired, monkeypatch, capsys):
+    monkeypatch.setattr(uc, "manager_version", lambda mgr, pkg="psamvault": "0.5.6")
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    with pytest.raises(typer.Exit) as ei:
+        uc._upgrade_pypi()
+
+    assert ei.value.exit_code == 1
+    assert calls == [["pipx", "upgrade", "psamvault"]] * 4  # never the rebuild
+    err = capsys.readouterr().err
+    assert "in about 10 minutes" in err
+    assert "pipx install --force psamvault==0.5.7" in err
+    assert wired == []
+
+
+def test_upgrade_pypi_does_not_wait_for_another_source(wired, monkeypatch):
+    monkeypatch.setattr(uc, "install_info", lambda pkg="psamvault": _info(source="psamvault==0.5.6"))
+    monkeypatch.setattr(uc, "manager_version", lambda mgr, pkg="psamvault": "0.5.6")
+    monkeypatch.setattr(uc, "_wait", lambda seconds: pytest.fail("a pin never moves"))
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+    with pytest.raises(typer.Exit):
+        uc._upgrade_pypi()
+    assert len(calls) == 1
 
 
 def test_upgrade_pypi_accepts_a_newer_than_advertised_result(wired, monkeypatch, capsys):
