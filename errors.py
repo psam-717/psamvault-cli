@@ -71,6 +71,10 @@ class ConflictError(ApiError):
     """The request conflicts with existing state (HTTP 409)."""
 
 
+class ForbiddenError(ApiError):
+    """403 — the server wanted the login again, and it was missing or wrong."""
+
+
 class RateLimitedError(ApiError):
     """Too many attempts in the server's rate-limit window (HTTP 429).
 

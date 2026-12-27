@@ -29,6 +29,7 @@ Three more files appear in the same directory as psamvault runs:
 | File | Purpose |
 |---|---|
 | `~/.psamvault/flask_secret_key` | Unused. Older dashboards wrote a Flask secret here so a cookie session survived a restart. The current cookie is an HttpOnly session id that lives only in the dashboard process. It is not this file, and it does not hold the VEK |
+| `~/.psamvault/v2_accounts.json` | Hashes of the accounts this machine has used with the new encryption, so a server cannot ask it for the old login again. No secrets and no names |
 | `~/.psamvault/last_seen_version` | The version whose changelog notice has already been shown, so the notice is not repeated on every command |
 | `~/.psamvault/backups/backup-<UTC stamp>/` | Pre-update snapshots of `session.json` and `last_seen_version`, taken by the source-track upgrade. At most the 5 most recent are kept |
 | `~/.psamvault/audit.jsonl.1` | The single previous generation of the audit trail, created when `audit.jsonl` reaches ~1 MB |
@@ -66,6 +67,7 @@ All sensitive session and config values are stored in the OS keychain — never 
 | Vault Encryption Key | `psamvault / session.vek` |
 | Encrypted VEK (server copy) | `psamvault / session.encrypted_vek` |
 | VEK IV | `psamvault / session.vek_iv` |
+| Encryption version of the account | `psamvault / session.auth_version` |
 
 The service name is `psamvault` in every case. The same keychain service also holds the one-shot agent approval tokens minted by `psamvault approve` (a live-token index plus one row per token), which is why `psamvault logout` can drop them: no approval outlives the session it was minted for.
 

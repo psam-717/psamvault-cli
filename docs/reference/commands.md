@@ -102,6 +102,8 @@ Decrypts your VEK locally using your login password. All sensitive session data 
 
 A failed login is not always a new machine, and `login` no longer says it is. The derived password can miss for three different reasons: a typo (a leading or trailing space is a *different* password — psamvault never trims one), an account password replaced by a restore on another machine, or a pepper that changed on this machine (`psamvault configure` run again, or a replaced keychain pepper). The failure text names all of them and the way out: on a machine with no access yet, `psamvault configure` then `psamvault restore`; on a machine that still holds a session, `psamvault restore --force` — or `psamvault logout` first, then `psamvault login` — see [Backup and recovery](../guides/backup-and-recovery.md).
 
+The first login with psamvault 0.9 moves an older account to the new encryption, where nothing you send can open your vault. It says so when it does. Your other machines are signed out and need 0.9 or later, `psamvault-mcp` needs 0.8 or later, and your old recovery codes are deleted, so `login` offers to make new ones. Entries are not touched. If the move fails, you are still logged in and the next login tries again. See [What the server receives](../../SECURITY.md#what-the-server-receives).
+
 If a session is already saved on this machine, `login` checks it before it asks anything. A session that can still refresh gets one confirmation that signing in again replaces it; answering no keeps it and prints `psamvault logout` as the way to drop it. A session that can no longer refresh — expired, or revoked by a restore — goes straight to the username and password prompts instead of claiming you are already logged in.
 
 **When to run it:** on a machine that has already been configured and whose session has expired or been logged out. Every vault command needs a session.
@@ -186,7 +188,7 @@ List all entries.
 psamvault list
 ```
 
-Shows every stored entry in three labelled sections — **Site Credentials**, **API Keys** and **Secure Notes** — with the last-updated date. Passwords, key values and secure notes are not shown. The notes on API keys are decrypted on this machine to show them.
+Shows every stored entry in three labelled sections — **Site Credentials**, **API Keys** and **Secure Notes** — with the last-updated date. Passwords, key values and secure notes are not shown. Usernames and the notes on API keys are decrypted on this machine to show them.
 
 The **API Keys** section renders exactly what `psamvault ak-list` renders: keys grouped under their project (`(unscoped)` when stored with no project), the leaf name instead of the stored `project/.env/KEY` string, and backup copies of a key folded onto the live `.env` row as `(+N stale)`. Standalone keys come last, with service and notes.
 
@@ -200,7 +202,7 @@ List site credentials only.
 psamvault site-list
 ```
 
-Shows only site credential entries (same columns as above). Shows site names and username hints only — does not decrypt any entries. Use `psamvault get <site>` to retrieve the full credentials for a site.
+Shows only site credential entries (same columns as above). The usernames are decrypted on this machine to show them. No password or note is shown. Use `psamvault get <site>` to retrieve the full credentials for a site.
 
 **When to run it:** when you want sites without API keys and notes in the way.
 
@@ -514,11 +516,11 @@ Run this while logged in to protect your account against a forgotten password.
 psamvault generate-codes
 ```
 
-Generates **8 one-time recovery codes**. Each code encrypts your VEK — store them somewhere safe. Running this replaces all existing codes.
+Generates **8 one-time recovery codes** of 26 letters and digits. Each code encrypts your VEK — store them somewhere safe. Running this replaces all existing codes. When you type one back, upper or lower case, dashes and spaces do not matter.
 
 This is one of the [gated commands](#agent-guardrail-commands). The check runs before the confirm prompt, the password prompt, and the call that stores the new set, so a refusal leaves the codes you already have. `psamvault recovery generate-codes` is the same command. An approval token for a vault entry does not cover these codes: the audit row names `generate-codes` and the entry is null.
 
-**When to run it:** right after signup or a restore, and any time you have used codes or lost the sheet they were on. It asks you to confirm your current login password before replacing the old set. That check derives the master password from this machine's pepper. After `psamvault configure` the pepper is in the OS keychain, not in the shell. This command loads it after the reveal check and before the confirm and the password prompt — the same load `psamvault recover` does. You do not set `PSAMVAULT_PEPPER` yourself. An unconfigured machine is told to run `psamvault configure` and is not asked for the password. The allow audit row is still written.
+**When to run it:** right after signup or a restore, and any time you have used codes or lost the sheet they were on. It asks you to confirm your current login password before replacing the old set. That check derives the login keys from this machine's pepper. After `psamvault configure` the pepper is in the OS keychain, not in the shell. This command loads it after the reveal check and before the confirm and the password prompt — the same load `psamvault recover` does. You do not set `PSAMVAULT_PEPPER` yourself. An unconfigured machine is told to run `psamvault configure` and is not asked for the password. The allow audit row is still written.
 
 ### psamvault remaining-codes
 
@@ -550,7 +552,7 @@ What it walks you through:
 4. Re-encrypt the VEK with the new login key
 5. Reset the password on the server
 
-Only that code is consumed — the remaining codes stay valid permanently. Your vault entries are NOT re-encrypted — the VEK is static and is simply re-wrapped with your new login key. It needs the machine to be configured, because recovery derives your master password from this device's pepper.
+Only that code is consumed — the remaining codes stay valid permanently. Your vault entries are NOT re-encrypted — the VEK is static and is simply re-wrapped with your new login key. It needs the machine to be configured, because recovery derives your new login keys from this device's pepper. A code from before 0.9 (12 characters) also moves the account to the new encryption, and the other old codes stop working then.
 
 **When to run it:** when you have forgotten your **login password** and hold a recovery code.
 
@@ -591,7 +593,9 @@ The file is written owner-only (`0600`, best effort on Windows). It contains key
 | `--no-upload` | Write the kit file only — keep no server-side copy of the wrapped key |
 | `--out` | Where to write the kit file (default: Desktop) |
 
-> The passphrase protects the wrapped vault key with PBKDF2-HMAC-SHA256 (600,000 iterations) and AES-256-GCM. Anyone who finds both the kit file and the passphrase has your vault, so make the passphrase long and keep the two apart.
+> The passphrase protects the wrapped vault key with Argon2id and AES-256-GCM. Anyone who finds both the kit file and the passphrase has your vault, so make the passphrase long and keep the two apart.
+
+It asks for your login password first, and the server checks it. `--no-upload` does not ask.
 
 **When to run it:** as soon as you have a working vault — signup offers it — and again when you want a kit on a second machine. It adds a slot and revokes nothing.
 
@@ -645,7 +649,7 @@ Which one you want depends on what you stopped trusting:
 | The **kit file** itself leaked — whoever holds it holds your key | neither, which is the limitation below |
 
 `rotate` never asks for the old passphrase (your session already holds the vault key), so it is
-also how you replace a passphrase you have forgotten.
+also how you replace a passphrase you have forgotten. It asks for your login password.
 
 | Option | What it does |
 |---|---|
@@ -669,6 +673,8 @@ psamvault backup revoke <slot-id>
 | Argument | What it does |
 |---|---|
 | `slot_id` *(required)* | Slot id from `psamvault backup status` |
+
+It asks for your login password first.
 
 **When to run it:** when one kit file leaked and you know which slot it came from.
 
@@ -698,6 +704,7 @@ That replacement is **account-wide**, and the command says so before it changes 
 |---|---|
 | `--from-kit` | Restore from a kit file instead of the server-side slot |
 | `--force` | Run even though this machine already has a session |
+| `--old-backup` | Restore from a server slot made before psamvault 0.9. This sends the passphrase to the server, so run `psamvault backup rotate` afterwards |
 | `--no-codes` | Do not offer a fresh set of recovery codes at the end. This run is not gated, because no codes are shown |
 
 Offering those codes is gated, the same way `psamvault generate-codes` is. The check runs before the restore starts whenever codes will be offered (the default; the later confirm still defaults to yes), so a program is refused and the account is left as it was. A person at the terminal still sees today's prompts, including `Generate a fresh set of 8 recovery codes now?` after the restore. An approval token does not cover the codes. The audit row names `restore-codes` and the entry is null.

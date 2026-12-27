@@ -14,25 +14,19 @@ from pathlib import Path
 from typing import Optional
 
 import typer
+from cryptography.exceptions import InvalidTag
 
 import api_client
 import reveal_gate
 from config import is_configured
-from crypto import (
-    decrypt_credentials,
-    derive_key,
-    derive_master_password,
-    encrypt_master_with_code,
-    encrypt_vek,
-    generate_recovery_codes,
-    parse_kit,
-    unwrap_vek_with_passphrase,
-)
+from crypto import parse_kit
+from entries import VAULT, open_row
 from error_ui import exit_error, print_error
 from errors import PsamVaultError, RevealBlockedError, SessionExpiredError
 from secret_prompt import secret_prompt
-from session import is_logged_in, load_session, save_session
+from session import is_logged_in, load_session
 from spinner import Spinner
+import vault_access
 
 
 # Printed before the restore changes anything and again in the success text: the
@@ -75,7 +69,7 @@ def _prompt_new_password() -> str:
         return password
 
 
-def _prove_vault_opens(session: dict, vek: bytes) -> Optional[str]:
+def _prove_vault_opens(session: dict) -> Optional[str]:
     """Decrypt one real entry and return its site name — the end-to-end proof.
 
     A restore that cannot open an entry is not a restore, so this reports honestly
@@ -100,22 +94,22 @@ def _prove_vault_opens(session: dict, vek: bytes) -> Optional[str]:
             refresh_token=session["refresh_token"],
             site_name=site,
         )
-        decrypt_credentials(vek, encrypted_blob=entry["encrypted_blob"], iv=entry["iv"])
+        open_row(session, VAULT, entry, site)
     except Exception:  # noqa: BLE001 - any failure here means the key is not the right one
         return None
     return site
 
 
-def _offer_recovery_codes(vek: bytes, access_token: str) -> None:
+def _offer_recovery_codes(signed_in: vault_access.SignIn) -> None:
     """Print a fresh set of recovery codes so a restore never leaves one single path."""
-    from command.recovery_commands import _build_code_payloads, _display_codes
+    from command.recovery_commands import _display_codes
 
-    codes = generate_recovery_codes(8)
-    payloads = _build_code_payloads(codes, vek)
+    session = load_session()
     try:
         with Spinner("Storing fresh recovery codes"):
+            codes, stored = vault_access.make_codes(session, signed_in.vek)
             api_client.generate_recovery_codes_api(
-                access_token=access_token, codes=payloads
+                access_token=session["access_token"], codes=stored, auth_key=signed_in.auth_key
             )
     except PsamVaultError as exc:
         print_error(exc)
@@ -134,6 +128,11 @@ def restore(
     ),
     force: bool = typer.Option(
         False, "--force", help="Run even though this machine already has a session"
+    ),
+    old_backup: bool = typer.Option(
+        False,
+        "--old-backup",
+        help="Use a backup made before psamvault 0.9. This sends the backup passphrase to the server",
     ),
     no_codes: bool = typer.Option(
         False, "--no-codes", help="Do not offer a fresh set of recovery codes at the end"
@@ -238,13 +237,7 @@ def restore(
         typer.echo(f"  Account: {username}")
         passphrase = secret_prompt("  Backup passphrase for this kit")
         try:
-            vek = unwrap_vek_with_passphrase(
-                passphrase,
-                kit["wrapped_vek"],
-                kit["iv"],
-                kit["kdf"]["salt"],
-                iterations=kit["kdf"].get("iterations", 600_000),
-            )
+            unlocked = vault_access.unlock_with_kit(kit, passphrase)
         except Exception:  # noqa: BLE001
             typer.echo(
                 "\n  Error: that passphrase does not open this kit.\n", err=True
@@ -255,67 +248,50 @@ def restore(
         passphrase = secret_prompt(" Backup passphrase")
         with Spinner("Verifying backup passphrase"):
             try:
-                begun = api_client.begin_key_envelope_restore(username, passphrase)
+                unlocked = vault_access.unlock_with_backup(username, passphrase, old=old_backup)
             except SessionExpiredError:
                 typer.echo(
                     "\n  Error: that passphrase does not match any backup slot for this account."
                     "\n  → Check the username and passphrase, or restore with"
-                    "  --from-kit <kit.json>\n",
+                    "  --from-kit <kit.json>"
+                    + (
+                        "\n"
+                        if old_backup
+                        else "\n  → If you made the backup before psamvault 0.9, add  --old-backup\n"
+                    ),
                     err=True,
+                )
+                raise typer.Exit(code=1)  # pylint: disable=raise-missing-from
+            except InvalidTag:
+                typer.echo(
+                    "\n  Error: the stored slot did not unwrap with that passphrase.\n", err=True
                 )
                 raise typer.Exit(code=1)  # pylint: disable=raise-missing-from
             except PsamVaultError as exc:
                 print_error(exc)
                 raise typer.Exit(code=1)
-        try:
-            vek = unwrap_vek_with_passphrase(
-                passphrase, begun["wrapped_vek"], begun["iv"], begun["kdf_salt"]
-            )
-        except Exception:  # noqa: BLE001
-            typer.echo("\n  Error: the stored slot did not unwrap with that passphrase.\n", err=True)
-            raise typer.Exit(code=1)
-        slot_id = begun["slot_id"]
-        account_kdf_salt = begun["account_kdf_salt"]
 
     # ── 2. re-wrap the VEK under a login key derived on THIS machine ────────────
     new_password = _prompt_new_password()
-    master = derive_master_password(new_password)
-    login_key = derive_key(master, account_kdf_salt)
-    new_encrypted_vek, new_vek_iv = encrypt_vek(login_key, vek)
 
     with Spinner("Restoring vault access"):
         try:
-            api_client.restore_vault_key(
-                username=username,
-                passphrase=passphrase,
-                new_login_password=master,
-                new_encrypted_vek=new_encrypted_vek,
-                new_vek_iv=new_vek_iv,
-                slot_id=slot_id,
-            )
+            vault_access.set_new_password(unlocked, new_password)
         except PsamVaultError as exc:
             print_error(exc)
             raise typer.Exit(code=1)
 
     # ── 3. log in and persist the session on this machine ──────────────────────
     with Spinner("Logging in"):
-        login_result = api_client.login(username, master)
-
-    save_session(
-        access_token=login_result["access_token"],
-        refresh_token=login_result["refresh_token"],
-        kdf_salt=account_kdf_salt,
-        vek=vek.hex(),
-        encrypted_vek=login_result["encrypted_vek"],
-        vek_iv=login_result["vek_iv"],
-    )
+        signed_in = vault_access.sign_in(username, new_password)
+    signed_in.save()
 
     typer.echo(f"  ✓ Restored and logged in as {username}")
 
     # ── 4. prove it: decrypt a real entry ──────────────────────────────────────
     session = load_session()
     with Spinner("Checking your vault"):
-        proof = _prove_vault_opens(session, vek)
+        proof = _prove_vault_opens(session)
     if proof is None:
         typer.echo(
             "\n  ✗ Access was restored, but an entry could not be decrypted with that key."
@@ -333,9 +309,13 @@ def restore(
     if not no_codes:
         typer.echo("")
         if typer.confirm("  Generate a fresh set of 8 recovery codes now?", default=True):
-            session = load_session()
-            _offer_recovery_codes(vek, session["access_token"])
+            _offer_recovery_codes(signed_in)
 
+    if unlocked.used_old_secret:
+        typer.echo(
+            "  ⚠  That backup was made before psamvault 0.9, so its passphrase went to the server."
+            "\n  → Run  psamvault backup rotate  and choose a new passphrase.\n"
+        )
     typer.echo("  Your entries are unchanged — nothing was re-encrypted or moved.")
     typer.echo("  Run  psamvault list  to see them.")
     typer.echo(ACCOUNT_WIDE_WARNING)

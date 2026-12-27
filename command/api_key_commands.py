@@ -17,7 +17,7 @@ from api_key_names import (
     resolve_api_key_name,
 )
 from api_key_view import print_api_key_groups, rows_with_notes
-from crypto import decrypt_api_key, encrypt_api_key
+from entries import API_KEY, open_row, seal
 from error_ui import exit_error, print_error
 from errors import ConflictError, NotFoundError, PsamVaultError, RevealBlockedError
 from secret_prompt import secret_prompt
@@ -96,13 +96,7 @@ def _load_api_key(session: dict, name: str) -> tuple[dict, str]:
         return data, stored
     
     
-def _get_session_and_key() -> tuple[dict, bytes]:
-    session = api_client.ensure_session()
-    key = bytes.fromhex(session["vek"])
-    return session, key
-
-
-def _search_api_keys(vek: bytes, entries: list[dict], query: str) -> list[dict]:
+def _search_api_keys(session: dict, entries: list[dict], query: str) -> list[dict]:
     """Decrypt and filter API key entries by a search query.
 
     Searches entry name, decrypted service, and decrypted notes (case-insensitive).
@@ -110,26 +104,19 @@ def _search_api_keys(vek: bytes, entries: list[dict], query: str) -> list[dict]:
     or have malformed IVs.
 
     Args:
-        vek:      32-byte Vault Encryption Key.
+        session:  The signed-in session, with the vault key.
         entries:  List of API key entry dicts (from export_api_keys()).
         query:    Search query string.
 
     Returns:
         List of dicts with keys: name, service, api_key, notes.
     """
-    from crypto import decrypt_api_key
-    from cryptography.exceptions import InvalidTag
-
     query_lower = query.lower()
     results: list[dict] = []
 
     for entry in entries:
         try:
-            decrypted = decrypt_api_key(
-                vek,
-                encrypted_blob=entry["encrypted_blob"],
-                iv=entry["iv"],
-            )
+            decrypted = open_row(session, API_KEY, entry)
         except (InvalidTag, ValueError):
             continue
 
@@ -179,13 +166,10 @@ def ak_add(
         key = secret_prompt(f"API key for {name}")
     
     typer.echo("")
-    session, vek = _get_session_and_key()
+    session = api_client.ensure_session()
     
-    encrypted_blob, iv = encrypt_api_key(
-        key=vek,
-        service=service,
-        api_key=key,
-        notes=notes or "",
+    sealed = seal(
+        session, API_KEY, name, {"service": service, "api_key": key, "notes": notes or ""}
     )
     
     with Spinner(f"Saving API key '{name}'"):
@@ -195,8 +179,7 @@ def ak_add(
                 refresh_token=session["refresh_token"],
                 name=name,
                 service_hint=service,
-                encrypted_blob=encrypted_blob,
-                iv=iv,
+                **sealed,
             )
         except ConflictError:
             typer.echo(
@@ -234,7 +217,7 @@ def ak_get(
     """
     _validate_entry_name(name)
  
-    session, vek = _get_session_and_key()
+    session = api_client.ensure_session()
 
     try:
         with Spinner(f"Fetching API key '{name}'"):
@@ -254,11 +237,7 @@ def ak_get(
         raise typer.Exit(code=1)
 
     try:
-        decrypted = decrypt_api_key(
-            key=vek,
-            encrypted_blob=data["encrypted_blob"],
-            iv=data["iv"],
-        )
+        decrypted = open_row(session, API_KEY, data, name)
     except InvalidTag:
         typer.echo(
             "Error: Decryption failed. Your master password may be incorrect.",
@@ -317,7 +296,7 @@ def ak_list(
         psamvault ak-list
         psamvault ak-list --project twitter-bot
     """
-    session, vek = _get_session_and_key()
+    session = api_client.ensure_session()
 
     with Spinner("Fetching your API keys"):
         exported = api_client.export_api_keys(
@@ -325,7 +304,7 @@ def ak_list(
             refresh_token=session["refresh_token"],
         )
 
-    entries = rows_with_notes(vek, exported)
+    entries = rows_with_notes(session, exported)
 
     if not entries:
         typer.echo("No API keys stored. Use  psamvault ak-add  to store one.\n")
@@ -358,7 +337,7 @@ def ak_update(
     """
     _validate_entry_name(name)
  
-    session, vek = _get_session_and_key()
+    session = api_client.ensure_session()
 
     try:
         with Spinner(f"Fetching current entry for '{name}'"):
@@ -381,11 +360,7 @@ def ak_update(
     session = load_session()
 
     try:
-        current = decrypt_api_key(
-            key=vek,
-            encrypted_blob=current_data["encrypted_blob"],
-            iv=current_data["iv"],
-        )
+        current = open_row(session, API_KEY, current_data, name)
     except InvalidTag:
         typer.echo(
             "Error: Decryption failed. Your master password may be incorrect.",
@@ -397,11 +372,10 @@ def ak_update(
     updated_key = key or current["api_key"]
     updated_notes = notes if notes is not None else current.get("notes", "")
 
-    encrypted_blob, iv = encrypt_api_key(
-        key=vek,
-        service=updated_service,
-        api_key=updated_key,
-        notes=updated_notes,
+    sealed = seal(
+        session, API_KEY, name,
+        {"service": updated_service, "api_key": updated_key, "notes": updated_notes},
+        row=current_data,
     )
 
     with Spinner(f"Updating API key '{name}'"):
@@ -410,8 +384,7 @@ def ak_update(
             refresh_token=session["refresh_token"],
             name=name,
             service_hint=updated_service,
-            encrypted_blob=encrypted_blob,
-            iv=iv,
+            **sealed,
         )
  
     typer.echo(f" API key '{name}' updated successfully\n")

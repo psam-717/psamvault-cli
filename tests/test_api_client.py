@@ -119,7 +119,6 @@ def test_add_vault_entry_sends_correct_payload(httpx_mock, mock_session):
         site_name="github.com",
         encrypted_blob="ee" * 32,
         iv="ff" * 12,
-        username_hint="alice",
         login_url=None,
     )
     assert result["site_name"] == "github.com"
@@ -130,7 +129,8 @@ def test_add_vault_entry_sends_correct_payload(httpx_mock, mock_session):
     body = json.loads(sent.content)
     assert body["site_name"] == "github.com"
     assert body["encrypted_blob"] == "ee" * 32
-    assert body["username_hint"] == "alice"
+    # Version 1 is sent as it always was, and nothing readable about the entry goes with it.
+    assert set(body) == {"site_name", "encrypted_blob", "iv", "login_url"}
 
 
 # ── _handle_error — 422 validation messages ───────────────────────────────────

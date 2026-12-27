@@ -15,7 +15,7 @@ from __future__ import annotations
 import typer
 from cryptography.exceptions import InvalidTag
 
-from crypto import decrypt_api_key
+from entries import API_KEY, open_row
 
 KEY_MIN = 28
 SOURCE_MIN = 28
@@ -26,7 +26,7 @@ NOTES_MIN = 30
 UNREADABLE_NOTE = "(could not decrypt)"
 
 
-def rows_with_notes(vek: bytes, exported: list[dict]) -> list[dict]:
+def rows_with_notes(session: dict, exported: list[dict]) -> list[dict]:
     """The rows of an API key export, each with its note read from the encrypted blob.
 
     The server's own ``notes`` field is ignored. Older versions of the CLI filled it with a
@@ -35,7 +35,7 @@ def rows_with_notes(vek: bytes, exported: list[dict]) -> list[dict]:
     rows = []
     for row in exported:
         try:
-            note = decrypt_api_key(vek, row["encrypted_blob"], row["iv"]).get("notes") or None
+            note = open_row(session, API_KEY, row).get("notes") or None
         except (InvalidTag, ValueError):
             note = UNREADABLE_NOTE
         rows.append(

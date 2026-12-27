@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import typer
 
 import api_client
-from crypto import decrypt_credentials
+from entries import VAULT, open_row
 from error_ui import print_error
 from errors import NotFoundError, PsamVaultError
 from session import load_session
@@ -642,7 +642,6 @@ def open_site(
 
     # ── Load session and decrypt ───────────────────────────────────────────
     session = api_client.ensure_session()
-    vek = bytes.fromhex(session["vek"])
     _session = session
 
     try:
@@ -667,7 +666,7 @@ def open_site(
         raise typer.Exit(code=1)
 
     try:
-        credentials = decrypt_credentials(vek, data["encrypted_blob"], data["iv"])
+        credentials = open_row(session, VAULT, data, site)
     except InvalidTag:
         msg = "Decryption failed. Your session may be corrupted — try logging in again."
         if json_output:
@@ -676,7 +675,7 @@ def open_site(
             typer.echo(f" Error: {msg}", err=True)
         raise typer.Exit(code=1)
 
-    stored_login_url: str | None = data.get("login_url")
+    stored_login_url: str | None = credentials.get("login_url")
     effective_login_url = login_url or stored_login_url
 
     _human(f"\n Opening browser for {site}...")
@@ -761,7 +760,6 @@ def _run_daemon() -> None:
     import sys
 
     session = api_client.ensure_session()
-    vek = bytes.fromhex(session["vek"])
     _session = session
 
     def _fetch_and_decrypt(site_name: str) -> dict | None:
@@ -784,7 +782,7 @@ def _run_daemon() -> None:
             }), flush=True)
             return None
         try:
-            return decrypt_credentials(vek, data["encrypted_blob"], data["iv"])
+            return open_row(_session, VAULT, data, site_name)
         except InvalidTag:
             print(json.dumps({
                 "success": False,

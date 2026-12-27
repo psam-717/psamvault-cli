@@ -189,7 +189,7 @@ export function AuthScreen({
               onChange={(event) => setRecoveryCode(event.target.value)}
               autoComplete="off"
               spellCheck={false}
-              placeholder="ABCD-EF01-2345"
+              placeholder="ABCD-2345-EFGH-..."
               required
             />
           </Field>
