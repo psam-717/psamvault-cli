@@ -60,7 +60,7 @@ def _public_message(exc: BaseException) -> str:
     message = (getattr(exc, "message", None) or str(exc)).strip() or "Request failed"
     hint = getattr(exc, "hint", None)
     if hint and hint not in message:
-        return f"{message} {hint}"
+        return f"{message}{'' if message[-1] in '.?!' else '.'} {hint}"
     return message
 
 

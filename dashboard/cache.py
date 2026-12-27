@@ -21,6 +21,7 @@ from flask import current_app
 import api_client
 import keychain
 import session as session_store
+from account_flows import _public_message
 from errors import SessionExpiredError
 
 # Short enough that a change made from the CLI shows up on refresh, long
@@ -142,10 +143,11 @@ def install_token_hook() -> None:
 def ensure_auth() -> dict | None:
     """Return the cached CLI session, loading it on the first successful call."""
     with _lock:
+        if not session_store.is_logged_in():  # also when a terminal signed out after this page did
+            CACHE.auth, CACHE.auth_loaded = None, False
+            return None
         if CACHE.auth_loaded:
             return CACHE.auth
-        if not session_store.is_logged_in():
-            return None
         try:
             loaded = session_store.load_session()
         except keychain.KeychainUnavailable:
@@ -251,11 +253,7 @@ def describe_failure(exc: BaseException) -> tuple[str, str | None]:
     if _is_session_failure(exc):
         drop_auth()
         return SESSION_GUIDE, SESSION_RECOVERY
-    text = (getattr(exc, "message", None) or str(exc)).strip() or "Request failed"
-    hint = getattr(exc, "hint", None)
-    if hint and hint not in text:
-        text = f"{text} {hint}"
-    return text, None
+    return _public_message(exc), None
 
 
 def _fresh(stamp: float, refresh: bool) -> bool:

@@ -9,6 +9,21 @@
     3. Bump version and publish
 -->
 
+## Added
+
+- The dashboard is new. It has a side menu that folds, a dark theme by default, and four sets of colours to choose from in Settings, each in dark and light.
+- The dashboard now does almost everything the terminal does: secure notes, one-time approvals, opening a site and signing in, backups, replacing the vault key, encrypted export and import, and creating an account.
+- Agent permissions can be set in the dashboard, for everything or for one password or key. Giving agents more access asks for the login password. Taking it away does not, and can be undone.
+- The dashboard lists the agents connected to psamvault-mcp and says whether each one works. This needs a psamvault-mcp newer than 0.8.0.
+- The login password can be changed while signed in, on the dashboard's "Login and recovery" page.
+- An activity page shows who used or changed what, and what was refused.
+
+## Changed
+
+- The dashboard's pages are built with Next.js. Nothing changes for installing: the built pages come with the package.
+
 ## Fixed
 
+- The dashboard's first action failed once with "session has expired" after another psamvault had renewed the login or replaced the vault key. It now reads the login again by itself.
+- After `psamvault logout` in a terminal, an open dashboard kept working for up to an hour. It now asks for a sign-in.
 - `psamvault upgrade` right after a release could change nothing and ask for a manual reinstall, because PyPI did not list the new version for pipx or uv yet. It now tries again for a minute, and then says to run it again later. (#140)

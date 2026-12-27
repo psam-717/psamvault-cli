@@ -226,12 +226,25 @@ def test_built_ui_is_served_and_holds_no_secret(client):
     page = test_client.get("/")
     assert page.status_code == 200, page.data
     html = page.get_data(as_text=True)
-    assert 'id="root"' in html
     assert "s3cr3t-Password1" not in html
     src = html.split('src="', 1)[1].split('"', 1)[0]
     asset = test_client.get(src)
     assert asset.status_code == 200
     assert len(asset.data) > 1000
+    assert asset.mimetype == "text/javascript"
+
+
+def test_every_section_of_the_page_has_its_own_address(client):
+    test_client, _calls, _gets, _stored = client
+    first = test_client.get("/").data
+    for name in ("keys", "notes", "agents", "permissions", "activity", "recovery", "settings"):
+        page = test_client.get(f"/{name}")
+        assert page.status_code == 200 and page.mimetype == "text/html"
+        assert page.data != first, name
+        assert test_client.get(f"/{name}/").data == page.data
+    assert test_client.get("/no-such-page").data == first
+    assert test_client.get("/api/no-such-route").status_code == 404
+    assert test_client.get("/../policy.py").data == first
 
 
 def test_second_load_does_not_touch_keychain_or_profile(client):
@@ -1247,26 +1260,19 @@ def test_save_does_not_wipe_notes_that_were_never_revealed(client, monkeypatch):
 def test_frontend_hides_notes_until_reveal_and_omits_them_on_save():
     from pathlib import Path
 
-    root = Path(__file__).resolve().parents[1]
-    app = (root / "dashboard/frontend/src/App.tsx").read_text()
-    api = (root / "dashboard/frontend/src/api.ts").read_text()
-    assert "revealEntryNotes" in api
-    assert "revealApiKeyNotes" in api
-    assert "/notes" in api
-    assert "has_notes" in api
-    assert "if (!notesRevealed) delete payload.notes;" in app
-    assert ">Reveal<" in app
+    page = Path(__file__).resolve().parents[1] / "dashboard/frontend/src/ui/secret-page.tsx"
+    source = page.read_text(encoding="utf-8")
+    assert '"/notes"' in source
+    # Notes nobody asked to see have no field in the form, so saving does not send them.
+    assert "useState<string | null>(item?.notes ? null : \"\")" in source
+    assert "notes === null ? (" in source
 
 
-def test_built_bundle_calls_the_notes_reveal_route(client):
-    test_client, _calls, _gets, _stored = client
-    page = test_client.get("/")
-    html = page.get_data(as_text=True)
-    src = html.split('src="', 1)[1].split('"', 1)[0]
-    asset = test_client.get(src)
-    assert asset.status_code == 200
-    text = asset.get_data(as_text=True)
-    assert "/notes" in text
+def test_built_pages_call_the_notes_reveal_route():
+    from pathlib import Path
+
+    built = Path(__file__).resolve().parents[1] / "dashboard/static/app/_next/static/chunks"
+    assert any('"/notes"' in path.read_text(encoding="utf-8") for path in built.glob("*.js"))
 
 
 def test_dashboard_falls_back_when_the_default_port_is_busy(monkeypatch):

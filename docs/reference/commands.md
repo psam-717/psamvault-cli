@@ -849,7 +849,7 @@ The browser is opened with a one-time token in the URL fragment. The page exchan
 
 The Origin allow-list is `http://127.0.0.1:<port>`, `http://localhost:<port>` and `http://[::1]:<port>` for the port that was bound. Notes are not in list or detail responses (`has_notes` is). The list derives that flag on this machine from one vault export and one API-key export, which include the ciphertext the lightweight list omits. The browser response does not include the notes text or the ciphertext. Reveal loads the text through the same gate as `get` and `ak-get`, and a save does not replace notes that were never revealed.
 
-The page can sign in, sign out, reset a forgotten password with a recovery code, and restore a machine from a backup passphrase or kit. Those steps run in the local server. `pv login`, `pv logout`, `pv recover`, and `pv restore` in the terminal do the same work and share the OS keychain session.
+The page does what most commands do: passwords, API keys, secure notes, agent permissions, one-time approvals, activity, recovery codes, backups, `rotate-key`, encrypted export and import, and signing in, out or up. It also changes the login password and lists the connected agents, which have no command. The work runs in the local server and shares the OS keychain session with the terminal. `pv configure`, `pv upgrade`, `pv uninstall` and a plain-text export stay in the terminal.
 
 The dashboard is not part of a command group — it is available at the root only. See [Web dashboard](../guides/web-dashboard.md) for the features, the login flow and the keychain interaction.
 
