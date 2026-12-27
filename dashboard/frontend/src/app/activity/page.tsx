@@ -1,8 +1,9 @@
 "use client";
 
-import { CircleCheck, CircleX } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleX } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription } from "@/components/ui/empty";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -18,6 +19,7 @@ const TABS: [string, (row: Happened) => boolean][] = [
   ["Refused", (row) => row.tone === "refused"],
 ];
 const who = (row: Happened) => (row.who === "you" ? "You" : row.agent ?? (row.who === "agent" ? "An agent" : "A program"));
+const PAGE = 5;
 
 export default function Activity() {
   const { attempt } = useVault();
@@ -41,29 +43,41 @@ export default function Activity() {
   );
 }
 
-const Log = ({ rows }: { rows: Happened[] }) => (
-  <div className="overflow-hidden rounded-2xl border bg-card">
-    <Table className="min-w-160">
-      <TableHeader>
-        <TableRow>
-          <TableHead scope="col" className="pl-4">When</TableHead><TableHead scope="col">Who</TableHead><TableHead scope="col">What</TableHead>
-          <TableHead scope="col">Password or key</TableHead><TableHead scope="col">Result</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row, index) => (
-          <TableRow key={`${row.at} ${index}`}>
-            <TableCell className="pl-4 text-muted-foreground">{when(row.at)}</TableCell><TableCell>{who(row)}</TableCell>
-            <TableCell className="whitespace-normal">{row.what}</TableCell><TableCell className="whitespace-normal wrap-anywhere">{row.entry}</TableCell>
-            <TableCell>
-              {row.tone === "refused"
-                ? <Badge variant="outline" className="text-destructive"><CircleX data-icon="inline-start" />{row.result}</Badge>
-                : <Badge variant="outline" className="text-good"><CircleCheck data-icon="inline-start" />{row.result}</Badge>}
-            </TableCell>
+function Log({ rows }: { rows: Happened[] }) {
+  const [shown, setShown] = useState(PAGE);
+  const visible = rows.slice(0, shown);
+  const more = rows.length - visible.length;
+  return (
+    <div className="overflow-hidden rounded-2xl border bg-card">
+      <Table className="min-w-160">
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" className="pl-4">When</TableHead><TableHead scope="col">Who</TableHead><TableHead scope="col">What</TableHead>
+            <TableHead scope="col">Password or key</TableHead><TableHead scope="col">Result</TableHead>
           </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-    {!rows.length && <Empty><EmptyDescription>Nothing here yet.</EmptyDescription></Empty>}
-  </div>
-);
+        </TableHeader>
+        <TableBody>
+          {visible.map((row, index) => (
+            <TableRow key={`${row.at} ${index}`} className="row-enter" style={{ animationDelay: `${(index % 5) * 30}ms` }}>
+              <TableCell className="pl-4 text-muted-foreground">{when(row.at)}</TableCell><TableCell>{who(row)}</TableCell>
+              <TableCell className="whitespace-normal">{row.what}</TableCell><TableCell className="whitespace-normal wrap-anywhere">{row.entry}</TableCell>
+              <TableCell>
+                {row.tone === "refused"
+                  ? <Badge variant="outline" className="text-destructive"><CircleX data-icon="inline-start" />{row.result}</Badge>
+                  : <Badge variant="outline" className="text-good"><CircleCheck data-icon="inline-start" />{row.result}</Badge>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {!rows.length && <Empty><EmptyDescription>Nothing here yet.</EmptyDescription></Empty>}
+      {more > 0 && (
+        <div className="border-t p-2">
+          <Button type="button" variant="ghost" size="sm" className="w-full" onClick={() => setShown((count) => count + PAGE)}>
+            See more <ChevronDown data-icon="inline-end" />
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}

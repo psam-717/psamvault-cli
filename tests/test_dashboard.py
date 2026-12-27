@@ -1275,6 +1275,16 @@ def test_built_pages_call_the_notes_reveal_route():
     assert any('"/notes"' in path.read_text(encoding="utf-8") for path in built.glob("*.js"))
 
 
+def test_built_pages_have_flat_router_segment_files():
+    from pathlib import Path
+
+    app_dir = Path(__file__).resolve().parents[1] / "dashboard/static/app"
+    for page in ("_not-found", "activity", "agents", "keys", "notes", "permissions", "recovery", "settings"):
+        assert (app_dir / page / f"__next.{page}.__PAGE__.txt").is_file(), page
+        assert not [path for path in (app_dir / page).iterdir() if path.is_dir() and path.name.startswith("__next")]
+    assert (app_dir / "__next.__PAGE__.txt").is_file()
+
+
 def test_dashboard_falls_back_when_the_default_port_is_busy(monkeypatch):
     import dashboard as dashboard_pkg
     import dashboard.api as dashboard_api

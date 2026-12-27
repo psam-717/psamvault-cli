@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { type Agent, type Key, type Note, type Policy, type Site, ApiError, begin, get, listen, openWithCode, post } from "./api";
+import { type Account, type Agent, type Key, type Note, type Policy, type Site, ApiError, begin, get, listen, openWithCode, post } from "./api";
 import { FIRST, type Look, readLook, saveLook, shade, wear } from "./look";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
@@ -20,10 +20,12 @@ type Vault = {
   problems: string[];
   policy: Policy | null;
   agents: Agent[] | null;
+  account: Account | null;
   look: Look;
   setLook: (look: Look) => void;
   load: (refresh?: boolean) => Promise<void>;
   loadAgents: () => Promise<void>;
+  loadAccount: () => Promise<void>;
   setSites: (change: (rows: Site[]) => Site[]) => void;
   setKeys: (change: (rows: Key[]) => Key[]) => void;
   setNotes: (change: (rows: Note[]) => Note[]) => void;
@@ -57,6 +59,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [problems, setProblems] = useState<string[]>([]);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [agents, setAgents] = useState<Agent[] | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [look, keepLook] = useState<Look>(FIRST);
   const [question, setQuestion] = useState<Ask | null>(null);
   const phone = useIsMobile();
@@ -81,12 +84,14 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setNotes(null);
     setPolicy(null);
     setAgents(null);
+    setAccount(null);
     setQuestion(null);
     setStatus("signed-out");
   }, []);
 
   const loadPolicy = useCallback(async () => setPolicy(await get<Policy>("/policy")), []);
   const loadAgents = useCallback(async () => setAgents((await get<{ agents: Agent[] }>("/agents")).agents), []);
+  const loadAccount = useCallback(async () => setAccount(await get<Account>("/account")), []);
 
   const load = useCallback(async (refresh = false) => {
     try {
@@ -106,12 +111,13 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     await Promise.allSettled([
       loadPolicy(),
       loadAgents(),
+      loadAccount().catch(() => {}),
       get<{ notes: Note[] }>("/notes").then(
         (answer) => setNotes(answer.notes),
         (error) => setProblems((known) => [...new Set([...known, message(error)])]),
       ),
     ]);
-  }, [loadAgents, loadPolicy]);
+  }, [loadAccount, loadAgents, loadPolicy]);
 
   useEffect(() => {
     listen(
@@ -172,10 +178,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   }, [attempt, say]);
 
   const value = useMemo<Vault>(() => ({
-    status, why, username, sites, keys, notes, problems, policy, agents, look, setLook, load, loadAgents, loadPolicy,
+    status, why, username, sites, keys, notes, problems, policy, agents, account, look, setLook, load, loadAgents, loadAccount, loadPolicy,
     setSites, setKeys, setNotes: (change) => setNotes((rows) => change(rows ?? [])),
     permit, ask: setQuestion, say, attempt, signedOut,
-  }), [status, why, username, sites, keys, notes, problems, policy, agents, look, setLook, load, loadAgents, loadPolicy, permit, say, attempt, signedOut]);
+  }), [status, why, username, sites, keys, notes, problems, policy, agents, account, look, setLook, load, loadAgents, loadAccount, loadPolicy, permit, say, attempt, signedOut]);
 
   return (
     <Context value={value}>

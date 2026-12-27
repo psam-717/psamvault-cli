@@ -12,9 +12,9 @@ import { type Blank, BlankLine, Notice } from "./bits";
 import { answersOf, type Answers } from "./question";
 
 const username: Blank = { id: "username", label: "Username" };
-const twice = (label: string): Blank[] => [
+const twice = (label: string, again: string): Blank[] => [
   { id: "password", label, type: "password" },
-  { id: "confirm", label: "Type it again", type: "password" },
+  { id: "confirm", label: again, type: "password" },
 ];
 
 type Way = { title: string; text: string; fields: Blank[]; ok: string; send: (typed: Answers) => Promise<SignedIn> };
@@ -27,7 +27,7 @@ const WAYS = {
   },
   recover: {
     title: "Set a new password", text: "Use one of your recovery codes. Your saved items stay as they are.", ok: "Set password and sign in",
-    fields: [username, { id: "recovery_code", label: "Recovery code" }, ...twice("New password")],
+    fields: [username, { id: "recovery_code", label: "Recovery code" }, ...twice("New password", "Type the new password again")],
     send: ({ password, ...typed }) => post("/auth/recover", { ...typed, new_password: password }),
   },
   restore: {
@@ -36,14 +36,14 @@ const WAYS = {
       { id: "kit", label: "Kit file (optional)", type: "file", optional: true },
       { id: "username", label: "Username (not needed with a kit file)", optional: true },
       { id: "passphrase", label: "Backup passphrase", type: "password" },
-      ...twice("New password"),
+      ...twice("New password", "Type the new password again"),
     ],
     send: ({ password, ...typed }) =>
       post("/auth/restore", { ...typed, new_password: password, generate_codes: true, replace_session: true }),
   },
   signup: {
     title: "Create an account", text: "Use a password of at least 8 characters, with a capital letter and a digit.", ok: "Create account",
-    fields: [username, { id: "email", label: "Email", type: "email" }, ...twice("Password")],
+    fields: [username, { id: "email", label: "Email", type: "email" }, ...twice("Password", "Type the password again")],
     send: (typed) => post("/auth/signup", typed),
   },
 } satisfies Record<string, Way>;

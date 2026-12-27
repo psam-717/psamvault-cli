@@ -2,9 +2,9 @@
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@/components/ui/field";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/coss-tabs";
 import { ItemGroup } from "@/components/ui/item";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Row } from "@/ui/bits";
 import { useSignOut } from "@/ui/shell";
 import { useAccount } from "@/state/account";
@@ -31,12 +31,11 @@ export default function Settings() {
       <section className="grid max-w-4xl gap-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="grid gap-1"><h2>Theme</h2><p className="text-muted-foreground">Dark and light each keep their own colours.</p></div>
-          <ToggleGroup
-            aria-label="Theme" variant="outline" spacing={0} value={[look.mode]}
-            onValueChange={([mode]) => { if (mode) setLook({ ...look, mode: mode as Look["mode"] }); }}
-          >
-            {MODES.map(([mode, label]) => <ToggleGroupItem key={mode} value={mode} className="aria-pressed:bg-primary aria-pressed:text-primary-foreground">{label}</ToggleGroupItem>)}
-          </ToggleGroup>
+          <Tabs value={look.mode} onValueChange={(mode) => { if (mode) setLook({ ...look, mode: mode as Look["mode"] }); }}>
+            <TabsList aria-label="Theme">
+              {MODES.map(([mode, label]) => <TabsTab key={mode} value={mode}>{label}</TabsTab>)}
+            </TabsList>
+          </Tabs>
         </div>
         {(["dark", "light"] as const).map((shade) => (
           <FieldSet key={shade} className="gap-3">

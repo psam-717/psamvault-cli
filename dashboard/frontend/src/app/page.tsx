@@ -25,7 +25,7 @@ export default function Passwords() {
 
   return (
     <SecretPage
-      words={WORDS} items={items} kind="entries" secretField="password"
+      words={WORDS} items={items} kind="entries" secretField="password" initially={5}
       form={(item, notes) => <Fields item={item} notes={notes} />}
       forget={(name) => setSites((rows) => rows.filter((site) => site.site_name !== name))}
       save={async ({ secret, ...typed }, item) => {

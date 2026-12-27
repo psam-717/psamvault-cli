@@ -56,7 +56,7 @@ export default function Keys() {
 
   return (
     <SecretPage
-      words={WORDS} items={items} kind="api-keys" secretField="api_key"
+      words={WORDS} items={items} kind="api-keys" secretField="api_key" initially={5}
       filter={<Scopes scopes={scopes} scope={scope} keys={keys} choose={setChosen} />}
       filtered={scope.id !== "all"} clearFilter={() => setChosen("all")}
       forget={(name) => setKeys((rows) => rows.filter((key) => key.name !== name))}

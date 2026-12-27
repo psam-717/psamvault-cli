@@ -16,14 +16,19 @@
 - Agent permissions can be set in the dashboard, for everything or for one password or key. Giving agents more access asks for the login password. Taking it away does not, and can be undone.
 - The dashboard lists the agents connected to psamvault-mcp and says whether each one works. This needs a psamvault-mcp newer than 0.8.0.
 - The login password can be changed while signed in, on the dashboard's "Login and recovery" page.
-- An activity page shows who used or changed what, and what was refused.
+- An activity page shows who used or changed what, and what was refused. It shows 5 rows at first, and "See more" adds 5 more each time until all are shown.
+- Password and API key lists show 5 rows at first, and "See more" shows all the rest.
 
 ## Changed
 
+- Confirmation fields on the dashboard now say what to repeat: “Type the file passphrase again”, “Type the backup passphrase again” and “Type the new password again” instead of the vague “Type it again”.
 - The dashboard's pages are built with Next.js and shadcn/ui components. Nothing changes for installing: the built pages come with the package.
+- Agent permissions now show a short access summary for each password and key, with a Type column tagging each row Password or API key. Select one to open its actions just under that row in a labelled list and change them, with Allow all and Block all shortcuts. Selecting the same row again closes the details panel.
+- The theme selector on Settings uses the animated tabs from coss.com/ui.
 
 ## Fixed
 
+- The dashboard's "Login and recovery" page loaded slowly because it fetched the profile, recovery codes and backup slots from the server one after another. They are now fetched together, and the page opens at once with the last answer while it is checked again.
 - The dashboard's first action failed once with "session has expired" after another psamvault had renewed the login or replaced the vault key. It now reads the login again by itself.
 - Opening the dashboard an hour or more after psamvault was last used could say "Your login has ended" while the login was fine. The page asked for passwords and keys at the same time, and both tried to renew the login with a token that works once.
 - After `psamvault logout` in a terminal, an open dashboard kept working for up to an hour. It now asks for a sign-in.
