@@ -10,13 +10,19 @@ Plaintext passwords are never stored here.
 
 from __future__ import annotations
 
+import functools
 import secrets
 import threading
 import time
 
+import typer
+from flask import current_app
+
 import api_client
 import keychain
 import session as session_store
+from account_flows import _public_message
+from errors import SessionExpiredError
 
 # Short enough that a change made from the CLI shows up on refresh, long
 # enough that a tab click does not pay for another round trip.
@@ -44,6 +50,8 @@ class ProcessCache:
         must not force the page to be opened from ``pv dashboard`` again.
         """
         self.auth: dict | None = None
+        # The refresh token of the last login that failed here.
+        self.failed_login: str | None = None
         self.auth_loaded = False
         self.username = "User"
         self.csrf_token = secrets.token_urlsafe(32)
@@ -58,6 +66,10 @@ class ProcessCache:
         # Notes text is not a field on a GET. A later save may replace notes
         # only after this process has revealed them.
         self.revealed_notes: set[tuple[str, str]] = set()
+        # Until when agents may be given more access without the login password again.
+        self.confirmed_until = 0.0
+        # The last change that took access away, for the Undo button.
+        self.undo = None
 
     def set_tokens(self, access_token: str, refresh_token: str) -> None:
         if self.auth is None:
@@ -116,7 +128,7 @@ def install_token_hook() -> None:
     reading the keychain again. The dashboard process does not serve CLI
     commands, so the wrap does not change the terminal.
     """
-    current = session_store.update_tokens
+    current = api_client.update_tokens
     if getattr(current, "_dashboard_hook", False):
         return
     original = current
@@ -127,16 +139,17 @@ def install_token_hook() -> None:
             CACHE.set_tokens(access_token, refresh_token)
 
     wrapped._dashboard_hook = True  # type: ignore[attr-defined]
-    session_store.update_tokens = wrapped
+    session_store.update_tokens = api_client.update_tokens = wrapped
 
 
 def ensure_auth() -> dict | None:
     """Return the cached CLI session, loading it on the first successful call."""
     with _lock:
+        if not session_store.is_logged_in():  # also when a terminal signed out after this page did
+            CACHE.auth, CACHE.auth_loaded = None, False
+            return None
         if CACHE.auth_loaded:
             return CACHE.auth
-        if not session_store.is_logged_in():
-            return None
         try:
             loaded = session_store.load_session()
         except keychain.KeychainUnavailable:
@@ -147,10 +160,11 @@ def ensure_auth() -> dict | None:
             return None
         CACHE.auth = loaded
         CACHE.auth_loaded = True
-        token = loaded["access_token"]
+        access, refresh = loaded["access_token"], loaded["refresh_token"]
 
     try:
-        profile = api_client.me(token)
+        # Also renews a login that has been idle for an hour, before the lists ask with it.
+        profile = api_client.me(access, refresh)
         username = profile.get("username") or "User"
     except BaseException:
         username = "User"
@@ -159,25 +173,87 @@ def ensure_auth() -> dict | None:
         return CACHE.auth
 
 
-# Shown when the access token is dead but a CLI command can refresh the
-# keychain copy. `pv list` runs that refresh. A missing login is a different
-# screen: the dashboard tells the user to run `pv login`.
+# Shown when the login is over and the keychain has no newer one. The page then asks for a sign-in.
 SESSION_RECOVERY = "session"
-SESSION_GUIDE = (
-    "Your session has expired. Run pv list in the terminal to restore it, then click Retry. "
-    "If you are logged out, run pv login instead."
-)
+SESSION_GUIDE = "Your login has ended. Sign in again to go on."
 
 
 def drop_auth() -> None:
     """Forget the in-memory tokens so the next request reads the keychain again."""
     with _lock:
+        if CACHE.auth is not None:
+            CACHE.failed_login = CACHE.auth["refresh_token"]
         CACHE.auth = None
         CACHE.auth_loaded = False
 
 
+def fresh_auth() -> dict:
+    """The session as the keychain has it now, with a token that lasts for the next few minutes.
+
+    For a task with several steps. Another psamvault may have renewed the login, or replaced the
+    vault key, since this process read it.
+    """
+    try:
+        loaded = api_client.ensure_session()
+    except (SystemExit, typer.Exit) as exc:
+        raise SessionExpiredError("Your login has ended", hint="Sign in again") from exc
+    with _lock:
+        CACHE.auth = loaded
+        CACHE.auth_loaded = True
+    return loaded
+
+
+def forget_lists() -> None:
+    """Fetch the lists again at the next look."""
+    with _lock:
+        CACHE.entries_at = CACHE.api_keys_at = 0.0
+
+
+def _newer_login(used: str | None) -> bool:
+    """Whether the keychain has another login than the one that just failed. Then use that one."""
+    for wait in (0, 0.5):  # the other one may be about to store what it just received
+        time.sleep(wait)
+        try:
+            stored = session_store.load_session()["refresh_token"]
+        except (SystemExit, typer.Exit):
+            return False
+        if stored != used:
+            drop_auth()
+            forget_lists()
+            return True
+    return False
+
+
+def _login_failed(response) -> bool:
+    if not response.is_json:
+        return False
+    body = response.get_json(silent=True)
+    keys = ("recovery", "entries_recovery", "api_keys_recovery")
+    return isinstance(body, dict) and any(body.get(key) == SESSION_RECOVERY for key in keys)
+
+
+def retry_with_newer_login(view):
+    """Run the request once more when another psamvault renewed the login or replaced the key.
+
+    This process keeps the login in memory, so it can hold one that is over while the keychain has a
+    good one. A refused login changed nothing on the server, so asking again is safe, and the second
+    run encrypts with the key it read again.
+    """
+
+    @functools.wraps(view)
+    def run(*args, **kwargs):
+        CACHE.failed_login = None
+        response = current_app.make_response(view(*args, **kwargs))
+        used = CACHE.failed_login  # read here: the first request finds no login in memory yet
+        if used is None or not _login_failed(response) or not _newer_login(used):
+            return response
+        return view(*args, **kwargs)
+
+    return run
+
+
 def _is_session_failure(exc: BaseException) -> bool:
-    if isinstance(exc, SystemExit) or type(exc).__name__ == "SessionExpiredError":
+    if isinstance(exc, (SystemExit, typer.Exit)) or type(exc).__name__ == "SessionExpiredError":
         return True
     text = f"{getattr(exc, 'message', '')} {getattr(exc, 'hint', '')} {exc}".lower()
     return "session" in text and ("expir" in text or "invalid" in text)
@@ -188,11 +264,7 @@ def describe_failure(exc: BaseException) -> tuple[str, str | None]:
     if _is_session_failure(exc):
         drop_auth()
         return SESSION_GUIDE, SESSION_RECOVERY
-    text = (getattr(exc, "message", None) or str(exc)).strip() or "Request failed"
-    hint = getattr(exc, "hint", None)
-    if hint and hint not in text:
-        text = f"{text} {hint}"
-    return text, None
+    return _public_message(exc), None
 
 
 def _fresh(stamp: float, refresh: bool) -> bool:

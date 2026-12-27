@@ -40,6 +40,7 @@ def _reset_keychain_probe():
     """A cached Secret Service connection must not leak from one test into the next."""
     keychain.reset_probe_cache()
     config.reset_pepper_notice()
+    api_client._last_renewal = None
     yield
     keychain.reset_probe_cache()
     config.reset_pepper_notice()

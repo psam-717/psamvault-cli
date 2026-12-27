@@ -60,7 +60,7 @@ def _public_message(exc: BaseException) -> str:
     message = (getattr(exc, "message", None) or str(exc)).strip() or "Request failed"
     hint = getattr(exc, "hint", None)
     if hint and hint not in message:
-        return f"{message} {hint}"
+        return f"{message}{'' if message[-1] in '.?!' else '.'} {hint}"
     return message
 
 
@@ -106,6 +106,22 @@ def login_account(username: str, password: str) -> dict:
         "username": username,
         "has_recovery_codes": bool(signed_in.result.get("has_recovery_codes")),
     }
+
+
+def create_account(username: str, email: str, password: str, confirm: str) -> dict:
+    """Make an account and sign in to it."""
+    _require_configured()
+    username, email = username.strip(), email.strip()
+    if not username or "@" not in email:
+        raise AccountFlowError("A username and an email address are required.")
+    _require_password(password, confirm)
+    try:
+        vault_access.new_account(username, email, password)
+    except (NetworkError, PsamVaultError) as exc:
+        details = getattr(exc, "details", None)
+        raise AccountFlowError(" ".join(details) if details else _public_message(exc)) from exc
+    _open_session(username, password)
+    return {"username": username, "has_recovery_codes": False}
 
 
 def recover_account(username: str, recovery_code: str, new_password: str, confirm: str) -> dict:

@@ -849,7 +849,7 @@ The browser is opened with a one-time token in the URL fragment. The page exchan
 
 The Origin allow-list is `http://127.0.0.1:<port>`, `http://localhost:<port>` and `http://[::1]:<port>` for the port that was bound. Notes are not in list or detail responses (`has_notes` is). The list derives that flag on this machine from one vault export and one API-key export, which include the ciphertext the lightweight list omits. The browser response does not include the notes text or the ciphertext. Reveal loads the text through the same gate as `get` and `ak-get`, and a save does not replace notes that were never revealed.
 
-The page can sign in, sign out, reset a forgotten password with a recovery code, and restore a machine from a backup passphrase or kit. Those steps run in the local server. `pv login`, `pv logout`, `pv recover`, and `pv restore` in the terminal do the same work and share the OS keychain session.
+The page does what most commands do: passwords, API keys, secure notes, agent permissions, one-time approvals, activity, recovery codes, backups, `rotate-key`, encrypted export and import, and signing in, out or up. It also changes the login password and lists the connected agents (psamvault-mcp 0.9.0 or later), which have no command. The work runs in the local server and shares the OS keychain session with the terminal. `pv configure`, `pv upgrade`, `pv uninstall` and a plain-text export stay in the terminal.
 
 The dashboard is not part of a command group — it is available at the root only. See [Web dashboard](../guides/web-dashboard.md) for the features, the login flow and the keychain interaction.
 
@@ -971,7 +971,7 @@ Declares the process an agent caller: the reveal guardrail refuses secrets (`get
 
 ## Destination allow list
 
-`psamvault-mcp` sends a stored secret only to hosts that entry already owns, plus hosts a human has listed for it. The list is `entries["<entry>"].allow_hosts` in `~/.psamvault/policy.json`. There is no MCP tool that adds a host. These commands are that human action.
+`psamvault-mcp` sends a stored secret only to hosts that entry already owns, plus hosts a human has listed for it. The list is `entries["<entry>"].allow_hosts` in `~/.psamvault/policy.json`. There is no MCP tool that adds a host. These commands are that human action. The dashboard's [Agent permissions](../guides/web-dashboard.md#agent-permissions) page does the same.
 
 This is not the reveal list. `allow_entries`, and `psamvault approve`, decide who may *print* a secret. `allow-host` decides where a secret may be *sent*. It does not print the secret, and listing a host here does not let an agent run `psamvault get`.
 
@@ -1037,7 +1037,7 @@ A bad value already in the file is printed as a warning and is not treated as al
 
 ## MCP tool allow list
 
-`allow_hosts` is where a secret may be sent. `entries["<entry>"].allow_tools` is which MCP tool may use it. The two lists are independent. There is no MCP tool that adds either one.
+`allow_hosts` is where a secret may be sent. `entries["<entry>"].allow_tools` is which MCP tool may use it. The two lists are independent. There is no MCP tool that adds either one. The dashboard's [Agent permissions](../guides/web-dashboard.md#agent-permissions) page changes the same lists.
 
 `mcp_use` in [policy.json](configuration.md#policyjson) says what happens to a tool that is not listed. `audit` records each use and does not refuse it. `enforce` refuses anything not listed. `off` does not consult the list. When the key is absent, the installed psamvault-mcp decides: before 0.7.0 it acts like `audit`, and from 0.7.0 it allows only `use_credential`, `browser_login` and `verify_api_key` for an entry that lists nothing.
 

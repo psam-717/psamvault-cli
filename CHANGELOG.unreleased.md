@@ -8,7 +8,3 @@
     2. Clear this file's content (keep the header)
     3. Bump version and publish
 -->
-
-## Fixed
-
-- `psamvault upgrade` right after a release could change nothing and ask for a manual reinstall, because PyPI did not list the new version for pipx or uv yet. It now tries again for a minute, and then says to run it again later. (#140)

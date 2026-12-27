@@ -21,7 +21,7 @@ These pages are the full documentation. The [project README](../README.md) is th
 - [Backup and recovery](guides/backup-and-recovery.md) — the runbook for a new machine or a wiped laptop: back up the vault key, verify it, restore access, and know the failure modes.
 - [The agent reveal guardrail](guides/agent-reveal-guardrail.md) — who may print a secret, where a stored secret may be sent, which MCP tool may use it, the policy modes, one-shot agent approvals, and the measured limits of the guardrail.
 - [Upgrading](guides/upgrading.md) — the registry (pipx / `uv tool`) and source upgrade paths, pre-update state snapshots, stashing, rollback hints, and the data-vs-key distinction.
-- [Web dashboard](guides/web-dashboard.md) — the dashboard: how to start it, the login flow, and how it interacts with the OS keychain.
+- [Web dashboard](guides/web-dashboard.md) — the dashboard: how to start it, what each page does, connected agents, agent permissions, the login flow, and how it interacts with the OS keychain.
 
 ## Reference
 

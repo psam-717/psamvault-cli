@@ -615,15 +615,18 @@ def set_ask_each_time(entry: str, enabled: bool, path: Path | None = None) -> tu
     return key, bool(enabled), True
 
 
-def set_mcp_use(mode: str, path: Path | None = None) -> tuple[str, bool]:
-    """Set the top-level ``mcp_use`` mode. Returns ``(mode, changed)``."""
-    if mode not in mcp_use.MODES:
+def set_mcp_use(mode: str | None, path: Path | None = None) -> tuple[str | None, bool]:
+    """Set the top-level ``mcp_use`` mode, or remove it when None. Returns ``(mode, changed)``."""
+    if mode is not None and mode not in mcp_use.MODES:
         raise McpUseRejected(f"{mode!r} is not an mcp_use mode. Use audit, enforce, or off.")
     target = Path(path) if path is not None else POLICY_FILE
     data = read_document(target)
     if data.get("mcp_use") == mode:
         return mode, False
-    data["mcp_use"] = mode
+    if mode is None:
+        del data["mcp_use"]
+    else:
+        data["mcp_use"] = mode
     write_document(data, target)
     return mode, True
 
