@@ -12,11 +12,6 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
-    "0.10.1": [
-        "Fixed: `psamvault upgrade` right after a release could change nothing and ask for a manual reinstall,",
-        "       because PyPI did not list the new version for pipx or uv yet. It now tries again for a minute,",
-        "       and then says to run it again later",
-    ],
     "0.10.0": [
         "New:   `psamvault rotate-key` replaces your vault key and re-encrypts every entry, all or nothing. Use it",
         "       when a kit file, a recovery code or a machine with your vault on it may be in the wrong hands.",
