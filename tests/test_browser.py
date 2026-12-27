@@ -2,9 +2,13 @@
 Layer 4: Browser automation helper tests.
 Uses MagicMock to simulate Playwright page/locator objects — no real browser launched.
 """
+import json
+
 import pytest
+from typer.testing import CliRunner
 from unittest.mock import MagicMock, patch, call
 
+from command import browser_commands
 from command.browser_commands import (
     _fill_field,
     _find_password_field,
@@ -190,3 +194,68 @@ def test_discover_login_url_returns_none_when_no_link():
 
     result = _discover_login_url(page)
     assert result is None
+
+
+# ── The browser does not start (issue 146) ────────────────────────────────────
+
+_MISSING = (
+    "BrowserType.launch: Executable doesn't exist at C:\\ms-playwright\\chromium-1260\\chrome.exe\n"
+    "Please run the following command to download new browsers:\n    playwright install"
+)
+
+
+@pytest.fixture
+def no_browser(monkeypatch):
+    """``open`` up to the launch, which fails with the text the test sets."""
+    failure = {}
+    playwright = MagicMock()
+
+    def launch(**_kwargs):
+        raise RuntimeError(failure["text"])
+
+    playwright.__enter__.return_value.chromium.launch.side_effect = launch
+    playwright.__exit__.return_value = False
+    monkeypatch.setattr("playwright.sync_api.sync_playwright", lambda: playwright)
+    session = {"access_token": "a", "refresh_token": "r"}
+    monkeypatch.setattr(browser_commands.api_client, "ensure_session", lambda: session)
+    monkeypatch.setattr(browser_commands.api_client, "get_vault_entry", lambda **_kwargs: {})
+    monkeypatch.setattr(browser_commands, "open_row", lambda *_args: {"username": "u", "password": "p"})
+    return failure
+
+
+def test_a_browser_that_is_not_installed_is_reported_as_json(no_browser):
+    no_browser["text"] = _MISSING
+    result = CliRunner().invoke(browser_commands.app, ["open", "--json", "github.com"])
+    answer = json.loads(result.stdout)
+    assert result.exit_code == 1 and answer["success"] is False
+    assert answer["failed_at"] == "browser_not_installed"
+    assert answer["install"].endswith("-m playwright install chromium")
+    assert answer["install"] in answer["hint"]
+
+
+def test_another_launch_failure_gives_its_first_line(no_browser):
+    no_browser["text"] = "Missing X server\nlong log"
+    result = CliRunner().invoke(browser_commands.app, ["open", "--json", "github.com"])
+    answer = json.loads(result.stdout)
+    assert answer["install"] is None
+    assert answer["hint"] == "The browser could not start: Missing X server"
+
+
+def test_the_terminal_gets_a_sentence_and_no_traceback(no_browser):
+    no_browser["text"] = _MISSING
+    result = CliRunner().invoke(browser_commands.app, ["open", "github.com"])
+    assert result.exit_code == 1
+    assert "not installed yet" in result.output and "Traceback" not in result.output
+
+
+@pytest.mark.parametrize(("system", "path", "command"), [
+    ("posix", "/usr/bin/python3", "/usr/bin/python3 -m playwright install chromium"),
+    ("posix", "/my venv/python", '"/my venv/python" -m playwright install chromium'),
+    ("nt", r"C:\My venv\python.exe", r'& "C:\My venv\python.exe" -m playwright install chromium'),
+])
+def test_the_install_command_can_be_pasted(monkeypatch, system, path, command):
+    monkeypatch.setattr(browser_commands.os, "name", system)
+    monkeypatch.setattr(browser_commands.sys, "executable", path)
+    found = browser_commands.install_command()
+    monkeypatch.undo()
+    assert found == command

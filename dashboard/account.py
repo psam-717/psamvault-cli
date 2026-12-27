@@ -374,13 +374,16 @@ _OPEN_WAIT = 60
 
 
 def _first_answer(process: subprocess.Popen, found: list, ready: threading.Event) -> None:
-    """The JSON that ``open --json`` prints. The rest is read too, so the process never blocks."""
+    """The JSON that ``open --json`` prints, on one line or on several.
+
+    The rest is read too, so the process never blocks.
+    """
     text = ""
     for line in process.stdout:
         if found:
             continue
         text += line
-        if line.startswith("}"):
+        if line.rstrip().endswith("}"):
             try:
                 found.append(json.loads(text[text.index("{"):]))
                 ready.set()
@@ -408,12 +411,8 @@ def open_site(site_name: str):
         result = found[0] if found else {}
         if result.get("success"):
             return {"ok": True, "hint": ""}
-        problem = str(result.get("error_text") or "")
-        if "playwright install" in problem or "Executable doesn't exist" in problem:
-            raise AccountFlowError(
-                f"The browser for this is not installed yet. Run in a terminal: {sys.executable} "
-                "-m playwright install chromium"
-            )
+        if result.get("install"):
+            return {"ok": False, "hint": result["hint"], "install": result["install"]}
         if result.get("captcha_detected"):
             return {"ok": True, "hint": "The site asks for a CAPTCHA. Solve it in the browser window."}
         raise AccountFlowError(

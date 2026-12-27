@@ -103,7 +103,7 @@ jobs:
         run: |
           $desktop = "$HOME\Desktop"
           New-Item -ItemType Directory -Force $desktop | Out-Null
-          python -m pytest tests/test_dashboard.py tests/test_dashboard_tasks.py -q --timeout=120 --timeout-method=thread
+          python -m pytest tests/test_dashboard.py tests/test_dashboard_tasks.py tests/test_browser.py -q --timeout=120 --timeout-method=thread
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-ChildItem $desktop -Filter "psamvault-*.json") { Write-Error "A test wrote to the real Desktop"; exit 1 }
 

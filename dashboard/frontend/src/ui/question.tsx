@@ -111,7 +111,7 @@ export function Question({ ask, close }: { ask: Ask; close: () => void }) {
           )}
           <FieldError>{error}</FieldError>
           <DialogFooter>
-            {ask.codes && <Button variant="outline" onClick={() => navigator.clipboard.writeText(ask.codes!.join("\n"))}>Copy all</Button>}
+            {ask.codes && <Button variant="outline" onClick={() => navigator.clipboard.writeText(ask.codes!.join("\n"))}>{ask.codes.length > 1 ? "Copy all" : "Copy"}</Button>}
             {ask.run && !ask.codes && <DialogClose disabled={busy} render={<Button variant="outline" />}>Cancel</DialogClose>}
             <Button type="submit" disabled={busy}>{ask.ok}</Button>
           </DialogFooter>

@@ -12,7 +12,7 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
-    "0.10.1": [
+    "0.10.2": [
         "New:   the dashboard is rebuilt. `pv dashboard` has a side menu that folds, a dark theme by default, and",
         "       four sets of colours in Settings, each in dark and light",
         "New:   the dashboard does almost everything the terminal does: secure notes, one-time approvals, opening",
@@ -31,6 +31,9 @@ CHANGELOG: dict[str, list[str]] = {
         "       another psamvault had renewed the login or replaced the vault key",
         "Fixed: after `psamvault logout` in a terminal, an open dashboard kept working for up to an hour. It now",
         "       asks for a sign-in",
+        "Fixed: `psamvault open` ended in a traceback when its browser was not installed, as after an update of",
+        "       Playwright. It now gives the command to install it, and so does the dashboard",
+        "Note:  there is no 0.10.1 on PyPI. A problem was found while testing it",
     ],
     "0.10.0": [
         "New:   `psamvault rotate-key` replaces your vault key and re-encrypts every entry, all or nothing. Use it",

@@ -2,6 +2,7 @@
 
 import { ChevronDown, Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyContent, EmptyDescription } from "@/components/ui/empty";
@@ -184,7 +185,16 @@ function Details({ words, kind, secretField, item, rule, close, edit, remove }: 
     setOpening(true);
     say(`Opening a browser window for ${item.title}…`);
     try {
-      const { hint } = await post<{ hint: string }>(at(kind, item.name, "/open"));
+      const { hint, install } = await post<{ hint: string; install?: string }>(at(kind, item.name, "/open"));
+      if (install) {
+        toast.dismiss();
+        close();
+        return ask({
+          title: "Install the browser first",
+          text: "psamvault opens sites in its own browser, and that is not on this computer yet. Run this in a terminal. Then choose Open and sign in again.",
+          codes: [install], ok: "Done",
+        });
+      }
       say(hint || `Signed in to ${item.title}`);
     } finally {
       setOpening(false);

@@ -520,6 +520,25 @@ def test_open_a_site_reports_what_the_browser_said(page, monkeypatch, tmp_path):
     assert time.monotonic() - began < 20
 
 
+@pytest.mark.parametrize("indent", [None, 2])
+def test_open_a_site_without_the_browser_says_how_to_get_it(page, monkeypatch, tmp_path, indent):
+    script = tmp_path / "main.py"
+    answer = {"success": False, "hint": "Not installed.", "install": "python -m playwright install chromium"}
+    script.write_text(f"import json\nprint(json.dumps({answer!r}, indent={indent}))\nraise SystemExit(1)\n")
+    (tmp_path / "dashboard").mkdir()
+    monkeypatch.setattr(account, "__file__", str(tmp_path / "dashboard" / "account.py"))
+    assert page.post("/entries/github.com/open") == {
+        "ok": False, "hint": "Not installed.", "install": "python -m playwright install chromium"
+    }
+
+
+def test_an_error_on_one_line_reaches_the_page(page, monkeypatch, tmp_path):
+    (tmp_path / "main.py").write_text("print('{\"error\": \"Entry not found.\"}')\nraise SystemExit(1)\n")
+    (tmp_path / "dashboard").mkdir()
+    monkeypatch.setattr(account, "__file__", str(tmp_path / "dashboard" / "account.py"))
+    assert page.post("/entries/github.com/open", 400)["error"] == "Entry not found."
+
+
 def test_the_theme_is_kept(page):
     assert page.get("/look") == {"mode": "dark", "dark": "B", "light": "B"}
     page.call("PUT", "/look", {"mode": "light", "dark": "C", "light": "nonsense"})

@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import sys
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -290,6 +292,32 @@ def _build_result(
         "hint": hint,
         "login_page_screenshot": login_page_screenshot_path,
         "captcha_screenshot": captcha_screenshot_path,
+    }
+
+
+def install_command() -> str:
+    """What downloads the browser for the Playwright that this psamvault uses, ready to paste."""
+    python = sys.executable
+    if " " in python:
+        python = f'& "{python}"' if os.name == "nt" else f'"{python}"'
+    return f"{python} -m playwright install chromium"
+
+
+def _launch_failure(site: str, exc: Exception) -> dict:
+    """The browser did not start. Playwright needs its own download again after an update."""
+    text = str(exc)
+    missing = "Executable doesn't exist" in text or "playwright install" in text
+    reason = next((line.strip() for line in text.splitlines() if line.strip()), type(exc).__name__)
+    return {
+        **_build_result(
+            success=False, site=site, steps=[], error_text=text,
+            failed_at="browser_not_installed" if missing else "browser_launch_failed",
+            hint=(
+                f"The browser for this is not installed yet. Run in a terminal: {install_command()}"
+                if missing else f"The browser could not start: {reason}"
+            ),
+        ),
+        "install": install_command() if missing else None,
     }
 
 
@@ -682,7 +710,15 @@ def open_site(
     _human(" Close the browser tab when you are done.\n")
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=headless)
+        try:
+            browser = p.chromium.launch(headless=headless)
+        except Exception as exc:
+            failure = _launch_failure(site, exc)
+            if json_output:
+                typer.echo(json.dumps(failure, indent=2))
+            else:
+                typer.echo(f" ✗ {failure['hint']}", err=True)
+            raise typer.Exit(code=1)
         try:
             result = _login_flow(
                 browser=browser,
@@ -730,7 +766,7 @@ def open_site(
                 hint="An unexpected error occurred.",
             )
             if json_output:
-                typer.echo(json.dumps(err_result))
+                typer.echo(json.dumps(err_result, indent=2))
             else:
                 typer.echo(f" Error: {e}", err=True)
             raise typer.Exit(code=1)
@@ -757,7 +793,6 @@ def _run_daemon() -> None:
     """
     from playwright.sync_api import sync_playwright
     from cryptography.exceptions import InvalidTag
-    import sys
 
     session = api_client.ensure_session()
     _session = session
@@ -791,7 +826,11 @@ def _run_daemon() -> None:
             return None
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        try:
+            browser = p.chromium.launch(headless=False)
+        except Exception as exc:
+            print(json.dumps(_launch_failure("", exc)), flush=True)
+            raise typer.Exit(code=1)
         _open_pages: list = []  # keep references so pages don't close
 
         for line in sys.stdin:

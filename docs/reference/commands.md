@@ -322,6 +322,8 @@ If no login URL is stored for the site, psamvault automatically scans the page f
 > ```
 >
 > Windows (PowerShell): `& "$(pipx environment --value PIPX_LOCAL_VENVS)\psamvault\Scripts\playwright.exe" install chromium`. A virtualenv uses `python -m playwright install chromium` from that environment. A bare Linux server may also need `playwright install-deps chromium` via the same binary, with sudo. See [Browser autofill setup](../installation.md#browser-autofill-setup-one-time).
+>
+> An update of psamvault can bring a newer Playwright, which needs its own browser. `psamvault open` then says so and prints the command to run. The dashboard shows the same command.
 
 | Argument / option | What it does |
 |---|---|
