@@ -12,6 +12,26 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.10.1": [
+        "New:   the dashboard is rebuilt. `pv dashboard` has a side menu that folds, a dark theme by default, and",
+        "       four sets of colours in Settings, each in dark and light",
+        "New:   the dashboard does almost everything the terminal does: secure notes, one-time approvals, opening",
+        "       a site and signing in, backups, replacing the vault key, encrypted export and import, and",
+        "       creating an account. You can also change your login password there while signed in",
+        "New:   Agent permissions sets what agents may do, for everything or for one password or key. Giving more",
+        "       access asks for your login password. Taking it away does not, and can be undone. Allow all allows",
+        "       the six actions, and does not change where a secret may be sent or whether you are asked",
+        "New:   Connected agents lists the agents that use psamvault-mcp and says whether each one works. It needs",
+        "       psamvault-mcp 0.9.0 or later, and a new session of each agent after that upgrade",
+        "New:   Activity shows who used or changed what, and what was refused",
+        "Changed: lists of passwords and API keys start with 5 rows, and See more shows the rest",
+        "Fixed: `psamvault upgrade` right after a release could change nothing and ask for a manual reinstall. It",
+        "       now tries again for a minute, and then says to run it again later",
+        "Fixed: the dashboard could say your login had ended while it was fine: after an hour without use, or when",
+        "       another psamvault had renewed the login or replaced the vault key",
+        "Fixed: after `psamvault logout` in a terminal, an open dashboard kept working for up to an hour. It now",
+        "       asks for a sign-in",
+    ],
     "0.10.0": [
         "New:   `psamvault rotate-key` replaces your vault key and re-encrypts every entry, all or nothing. Use it",
         "       when a kit file, a recovery code or a machine with your vault on it may be in the wrong hands.",
