@@ -16,7 +16,7 @@
 - Agent permissions can be set in the dashboard, for everything or for one password or key. Giving agents more access asks for the login password. Taking it away does not, and can be undone.
 - The dashboard lists the agents connected to psamvault-mcp and says whether each one works. This needs a psamvault-mcp newer than 0.8.0.
 - The login password can be changed while signed in, on the dashboard's "Login and recovery" page.
-- An activity page shows who used or changed what, and what was refused.
+- An activity page shows who used or changed what, and what was refused. It shows 5 rows at first, and "See more" adds 5 more each time until all are shown.
 
 ## Changed
 
