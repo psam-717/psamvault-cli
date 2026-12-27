@@ -81,8 +81,6 @@ input[type="range"] { accent-color: var(--acc); height: 28px; }
 .split > :first-child { flex: 3 1 460px; min-width: 0; }
 .side { flex: 1 1 300px; max-width: 420px; display: grid; gap: 18px; padding: 22px; background: var(--pane); border: 1px solid var(--line); border-radius: 18px; animation: in .18s cubic-bezier(.23, 1, .32, 1); }
 .side h2, .side dd { overflow-wrap: anywhere; }
-.side .part { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
-.side .part.wrap { display: flex; }
 .top { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
 .pair { display: flex; justify-content: space-between; gap: 16px; }
 .pair > :last-child { text-align: right; }
@@ -147,13 +145,25 @@ button.slot:hover i { border-color: var(--ink); }
 .swp em { height: 18px; border-radius: 9px; background: var(--acc); width: 58px; }
 .swn { display: block; padding: 9px 13px; font-size: 14px; font-weight: 500; }
 
-/* Questions and messages */
-dialog { width: min(480px, calc(100% - 32px)); max-height: 90vh; padding: 0; overflow: auto; color: var(--ink); background: var(--pane); border: 1px solid var(--line); border-radius: 20px; animation: fade .15s; }
-dialog::backdrop { background: rgb(0 0 0 / .55); }
-dialog form { padding: 24px; display: grid; gap: 16px; }
+/* Dialogs and messages */
+.dialog-overlay { position: fixed; inset: 0; z-index: 7; background: rgb(0 0 0 / .1); backdrop-filter: blur(4px); transition: opacity .1s; }
+.dark .dialog-overlay { background: rgb(0 0 0 / .4); }
+.dialog-content { position: fixed; top: 50%; left: 50%; z-index: 8; translate: -50% -50%; display: flex; flex-direction: column; width: min(460px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; color: var(--ink); background: var(--pane); border-radius: 20px; box-shadow: 0 0 0 1px var(--line), 0 16px 48px rgb(0 0 0 / .18); outline: none; transition: opacity .1s, scale .1s; }
+.dialog-content[data-nested-dialog-open] { scale: .97; }
+.dialog-overlay[data-starting-style], .dialog-overlay[data-ending-style] { opacity: 0; }
+.dialog-content[data-starting-style], .dialog-content[data-ending-style] { opacity: 0; scale: .95; }
+.dialog-content > form { display: contents; }
+.dialog-close { position: absolute; top: 14px; right: 14px; }
+.dialog-close:hover { background: var(--tint); }
+.dialog-header { display: grid; gap: 6px; padding: 20px 56px 4px 22px; overflow-wrap: anywhere; }
+.dialog-body { display: grid; gap: 18px; padding: 14px 22px 22px; overflow-y: auto; min-height: 0; }
+.dialog-body:empty { padding: 0 0 14px; }
+.dialog-body .part { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
+.dialog-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--tint) 50%, var(--pane)); }
+.dialog-footer .btn { background: var(--pane); }
+.dialog-footer .btn.pri { background: var(--acc); }
 .codes { display: grid; gap: 6px; padding: 14px 16px; border-radius: 14px; background: var(--bg); }
-.end { justify-content: flex-end; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 6; display: flex; gap: 16px; align-items: center; max-width: calc(100% - 32px); padding: 11px 20px; border-radius: 999px; background: var(--ink); color: var(--bg); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9; display: flex; gap: 16px; align-items: center; max-width: calc(100% - 32px); padding: 11px 20px; border-radius: 999px; background: var(--ink); color: var(--bg); }
 .toast button { border: 0; background: none; font-weight: 600; text-decoration: underline; }
 
 /* Sign in */
@@ -173,7 +183,6 @@ dialog form { padding: 24px; display: grid; gap: 16px; }
 .middle p { max-width: 46ch; }
 
 @keyframes in { from { opacity: 0; transform: translateX(8px); } }
-@keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(.97); } }
 
 @container (max-width: 820px) {
@@ -193,4 +202,6 @@ dialog form { padding: 24px; display: grid; gap: 16px; }
   .hide2 { display: none; }
   #search { width: 100%; }
 }
-@media (prefers-reduced-motion: reduce) { *, ::backdrop { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+/* At the bottom it would cover a dialog's buttons. */
+@media (max-width: 520px) { .toast { top: 12px; bottom: auto; width: max-content; } }

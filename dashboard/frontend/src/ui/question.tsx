@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./dialog";
 
 export type Field = {
   id: string;
   label: string;
   type?: "text" | "password" | "file" | "email";
   optional?: boolean;
-  start?: string;
 };
 export type Answers = Record<string, string>;
 export type Ask = {
@@ -38,18 +38,10 @@ export async function answersOf(form: HTMLFormElement): Promise<Answers> {
 }
 
 export function Question({ ask, close }: { ask: Ask; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const locked = busy || Boolean(ask.codes);
-
-  useEffect(() => {
-    const before = document.activeElement;
-    dialog.current?.showModal();
-    return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
-    };
-  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,7 +50,7 @@ export function Question({ ask, close }: { ask: Ask; close: () => void }) {
     setBusy(true);
     try {
       await ask.run?.(await answersOf(event.currentTarget));
-      close();
+      setOpen(false);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "That did not work.");
       setBusy(false);
@@ -66,47 +58,45 @@ export function Question({ ask, close }: { ask: Ask; close: () => void }) {
   }
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="question"
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!locked) close();
-      }}
-      onKeyDown={(event) => {
-        // A second Escape would close it even though onCancel says no.
-        if (event.key === "Escape" && locked) event.preventDefault();
-      }}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => { if (!locked) setOpen(next); }}
+      onOpenChangeComplete={(now) => { if (!now) close(); }}
+      disablePointerDismissal={Boolean(ask.fields)}
     >
-      <form onSubmit={submit}>
-        <h2 id="question">{ask.title}</h2>
-        <p style={{ whiteSpace: "pre-line" }}>{ask.text}</p>
-        {ask.codes && <div className="codes mono">{ask.codes.map((code) => <span key={code}>{code}</span>)}</div>}
-        {ask.fields?.map((field, index) => (
-          <label key={field.id} className="lab">
-            {field.label}
-            <input
-              className="in"
-              name={field.id}
-              type={field.type ?? "text"}
-              defaultValue={field.type === "file" ? undefined : field.start}
-              accept={field.type === "file" ? ".json,application/json" : undefined}
-              autoComplete="off"
-              autoFocus={index === 0}
-              required={!field.optional}
-            />
-          </label>
-        ))}
-        {error && <p className="er" role="alert">{error}</p>}
-        {busy && ask.busy && <p className="mut" role="status">{ask.busy}</p>}
-        <div className="wrap end">
-          {ask.codes && (
-            <button type="button" className="btn" onClick={() => navigator.clipboard.writeText(ask.codes!.join("\n"))}>Copy all</button>
-          )}
-          {ask.run && !ask.codes && <button type="button" className="btn" disabled={busy} onClick={close}>Cancel</button>}
-          <button type="submit" className={`btn ${ask.tone ?? "pri"}`} disabled={busy}>{ask.ok}</button>
-        </div>
-      </form>
-    </dialog>
+      <DialogContent showCloseButton={!locked}>
+        <form onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle>{ask.title}</DialogTitle>
+            <DialogDescription style={{ whiteSpace: "pre-line" }}>{ask.text}</DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            {ask.codes && <div className="codes mono">{ask.codes.map((code) => <span key={code}>{code}</span>)}</div>}
+            {ask.fields?.map((field) => (
+              <label key={field.id} className="lab">
+                {field.label}
+                <input
+                  className="in"
+                  name={field.id}
+                  type={field.type ?? "text"}
+                  accept={field.type === "file" ? ".json,application/json" : undefined}
+                  autoComplete="off"
+                  required={!field.optional}
+                />
+              </label>
+            ))}
+            {error && <p className="er" role="alert">{error}</p>}
+            {busy && ask.busy && <p className="mut" role="status">{ask.busy}</p>}
+          </DialogBody>
+          <DialogFooter>
+            {ask.codes && (
+              <button type="button" className="btn" onClick={() => navigator.clipboard.writeText(ask.codes!.join("\n"))}>Copy all</button>
+            )}
+            {ask.run && !ask.codes && <DialogClose disabled={busy}>Cancel</DialogClose>}
+            <button type="submit" className={`btn ${ask.tone ?? "pri"}`} disabled={busy}>{ask.ok}</button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
