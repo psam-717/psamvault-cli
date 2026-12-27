@@ -78,20 +78,20 @@ export const Row = ({ title, text, children, mono }: { title: ReactNode; text?: 
 
 export type Blank = { id: string; label: string; type?: "text" | "password" | "file" | "email" | "url"; optional?: boolean };
 
-type LineProps = Omit<ComponentProps<typeof Input>, "id" | "name"> & { label: string; name: string };
+type LineProps = Omit<ComponentProps<typeof Input>, "id" | "name"> & { label: string; name: string; /** Across from the label. */ side?: ReactNode };
 
 /** A label with a one-line field. Nothing typed here is kept or corrected by the browser. */
-export function Line({ label, ...input }: LineProps) {
+export function Line({ label, side, ...input }: LineProps) {
   const id = useId();
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <div className="flex items-center justify-between gap-3"><FieldLabel htmlFor={id}>{label}</FieldLabel>{side}</div>
       <Input id={id} autoComplete="off" autoCapitalize="none" spellCheck={false} {...input} />
     </Field>
   );
 }
 
-export const BlankLine = ({ id, label, type = "text", optional, ...rest }: Blank & Pick<LineProps, "autoFocus">) => (
+export const BlankLine = ({ id, label, type = "text", optional, ...rest }: Blank & Pick<LineProps, "autoFocus" | "side">) => (
   <Line label={label} name={id} type={type} required={!optional} accept={type === "file" ? ".json,application/json" : undefined} {...rest} />
 );
 

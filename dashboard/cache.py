@@ -50,6 +50,8 @@ class ProcessCache:
         must not force the page to be opened from ``pv dashboard`` again.
         """
         self.auth: dict | None = None
+        # The refresh token of the last login that failed here.
+        self.failed_login: str | None = None
         self.auth_loaded = False
         self.username = "User"
         self.csrf_token = secrets.token_urlsafe(32)
@@ -126,7 +128,7 @@ def install_token_hook() -> None:
     reading the keychain again. The dashboard process does not serve CLI
     commands, so the wrap does not change the terminal.
     """
-    current = session_store.update_tokens
+    current = api_client.update_tokens
     if getattr(current, "_dashboard_hook", False):
         return
     original = current
@@ -137,7 +139,7 @@ def install_token_hook() -> None:
             CACHE.set_tokens(access_token, refresh_token)
 
     wrapped._dashboard_hook = True  # type: ignore[attr-defined]
-    session_store.update_tokens = wrapped
+    session_store.update_tokens = api_client.update_tokens = wrapped
 
 
 def ensure_auth() -> dict | None:
@@ -158,10 +160,11 @@ def ensure_auth() -> dict | None:
             return None
         CACHE.auth = loaded
         CACHE.auth_loaded = True
-        token = loaded["access_token"]
+        access, refresh = loaded["access_token"], loaded["refresh_token"]
 
     try:
-        profile = api_client.me(token)
+        # Also renews a login that has been idle for an hour, before the lists ask with it.
+        profile = api_client.me(access, refresh)
         username = profile.get("username") or "User"
     except BaseException:
         username = "User"
@@ -178,6 +181,8 @@ SESSION_GUIDE = "Your login has ended. Sign in again to go on."
 def drop_auth() -> None:
     """Forget the in-memory tokens so the next request reads the keychain again."""
     with _lock:
+        if CACHE.auth is not None:
+            CACHE.failed_login = CACHE.auth["refresh_token"]
         CACHE.auth = None
         CACHE.auth_loaded = False
 
@@ -206,12 +211,17 @@ def forget_lists() -> None:
 
 def _newer_login(used: str | None) -> bool:
     """Whether the keychain has another login than the one that just failed. Then use that one."""
-    drop_auth()
-    auth = ensure_auth()
-    if auth is None or auth["refresh_token"] == used:
-        return False
-    forget_lists()
-    return True
+    for wait in (0, 0.5):  # the other one may be about to store what it just received
+        time.sleep(wait)
+        try:
+            stored = session_store.load_session()["refresh_token"]
+        except (SystemExit, typer.Exit):
+            return False
+        if stored != used:
+            drop_auth()
+            forget_lists()
+            return True
+    return False
 
 
 def _login_failed(response) -> bool:
@@ -232,8 +242,9 @@ def retry_with_newer_login(view):
 
     @functools.wraps(view)
     def run(*args, **kwargs):
-        used = (CACHE.auth or {}).get("refresh_token")
+        CACHE.failed_login = None
         response = current_app.make_response(view(*args, **kwargs))
+        used = CACHE.failed_login  # read here: the first request finds no login in memory yet
         if used is None or not _login_failed(response) or not _newer_login(used):
             return response
         return view(*args, **kwargs)

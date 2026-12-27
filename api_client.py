@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 from urllib.parse import quote
 
@@ -127,6 +128,28 @@ def _handle_error(response: httpx.Response) -> None:
         raise err
 
 
+_renewing = threading.Lock()
+# (the refresh token that was used up, the new access token, the new refresh token)
+_last_renewal: tuple[str, str, str] | None = None
+
+
+def _renew(refresh_token: str) -> str:
+    """Renew the login and store it. Returns the new access token.
+
+    A refresh token works once, and the dashboard asks for several things at the same time. The
+    first to arrive renews the login and the others get its result. Only a renewal made by this
+    process is shared: one made elsewhere can belong to another vault key.
+    """
+    global _last_renewal
+    with _renewing:
+        if _last_renewal and _last_renewal[0] == refresh_token:
+            return _last_renewal[1]
+        new_access, new_refresh = refresh_access_token(refresh_token)
+        update_tokens(new_access, new_refresh)
+        _last_renewal = (refresh_token, new_access, new_refresh)
+        return new_access
+
+
 def _refresh_and_retry(refresh_token: str, retry_fn):
     """Refresh the access token then retry the original request.
 
@@ -135,7 +158,7 @@ def _refresh_and_retry(refresh_token: str, retry_fn):
     SessionExpiredError, never as a transport or "not found" failure.
     """
     try:
-        new_access, new_refresh = refresh_access_token(refresh_token)
+        new_access = _renew(refresh_token)
     except NetworkError:
         raise  # server unreachable — not a session problem
     except (ApiError, ValueError) as exc:
@@ -144,7 +167,6 @@ def _refresh_and_retry(refresh_token: str, retry_fn):
             hint="Run  psamvault login  to sign in again",
         ) from exc
 
-    update_tokens(new_access, new_refresh)
     result = retry_fn(new_access)
     if result is None:
         raise SessionExpiredError(
@@ -318,14 +340,19 @@ def logout(access_token: str, refresh_token: str) -> None:
     _handle_error(response)
     
     
-def me(access_token: str) -> dict:
-    """GET /auth/me - return the current user's profile"""
-    response = _get(
-        f"{_base_url()}/auth/me",
-        headers=_auth_headers(access_token)
-    )
-    _handle_error(response)
-    return response.json()
+def me(access_token: str, refresh_token: str | None = None) -> dict:
+    """GET /auth/me - return the current user's profile. With a refresh token, renews an old login."""
+    def _call(token: str) -> dict | None:
+        response = _get(f"{_base_url()}/auth/me", headers=_auth_headers(token))
+        if response.status_code == 401 and refresh_token:
+            return None
+        _handle_error(response)
+        return response.json()
+
+    result = _call(access_token)
+    if result is None:
+        return _refresh_and_retry(refresh_token, _call)
+    return result
     
     
     

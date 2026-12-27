@@ -3,12 +3,14 @@
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 import pytest
 
+import api_client
 import audit
 import caller
 import crypto_v2
@@ -107,6 +109,42 @@ def test_a_login_that_is_really_over_is_asked_for_again(page, server):
     body = page.post("/entries/github.com/reveal", 401)
     assert body["recovery"] == "session"
     assert len(server.bodies("/auth/refresh")) - tries <= 2
+
+
+def test_opening_the_page_long_after_the_last_use_renews_the_login(user, server):
+    CACHE.reset()
+    server.users["psam"]["tokens"] = set()  # what an hour does to the access token
+    start = Page().start
+    assert (start["entries_error"], start["api_keys_error"]) == (None, None)
+    assert start["username"] == "psam"
+    assert len(start["entries"]) == len(start["api_keys"]) == 1
+    CACHE.reset()
+
+
+def test_the_first_request_also_finds_a_login_stored_a_moment_later(user, server, monkeypatch):
+    CACHE.reset()
+    old = session.load_session()["refresh_token"]
+    renewed = vault_access.sign_in("psam", PASSWORD)
+    server.users["psam"]["tokens"] = {renewed.result["access_token"]}
+    server._refresh.pop(old)
+    monkeypatch.setattr("dashboard.cache.time.sleep", lambda seconds: seconds and renewed.save())
+    assert Page().start["entries_recovery"] is None
+    CACHE.reset()
+
+
+def test_requests_at_the_same_time_share_one_renewal(monkeypatch):
+    left = {"once"}
+
+    def refresh(token):
+        left.remove(token)  # a second use fails, as on the server
+        time.sleep(0.05)
+        return "access-2", "refresh-2"
+
+    monkeypatch.setattr(api_client, "refresh_access_token", refresh)
+    monkeypatch.setattr(api_client, "update_tokens", lambda *_tokens: None)
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda _n: api_client._refresh_and_retry("once", lambda token: token), range(4)))
+    assert got == ["access-2"] * 4
 
 
 # ── Notes ─────────────────────────────────────────────────────────────────────

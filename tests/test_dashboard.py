@@ -92,7 +92,7 @@ def _build_dashboard_app(monkeypatch, tmp_path, fake_keychain):
         },
     }
 
-    def me(access_token):
+    def me(access_token, refresh_token=None):
         calls["me"] += 1
         assert access_token == dash_cache.CACHE.auth["access_token"]
         return {"username": "alice"}

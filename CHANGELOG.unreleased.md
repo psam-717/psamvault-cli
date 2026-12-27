@@ -25,5 +25,6 @@
 ## Fixed
 
 - The dashboard's first action failed once with "session has expired" after another psamvault had renewed the login or replaced the vault key. It now reads the login again by itself.
+- Opening the dashboard an hour or more after psamvault was last used could say "Your login has ended" while the login was fine. The page asked for passwords and keys at the same time, and both tried to renew the login with a token that works once.
 - After `psamvault logout` in a terminal, an open dashboard kept working for up to an hour. It now asks for a sign-in.
 - `psamvault upgrade` right after a release could change nothing and ask for a manual reinstall, because PyPI did not list the new version for pipx or uv yet. It now tries again for a minute, and then says to run it again later. (#140)
