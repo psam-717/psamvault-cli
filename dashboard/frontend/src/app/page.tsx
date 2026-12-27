@@ -1,6 +1,11 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Slider } from "@/components/ui/slider";
+import { Line } from "@/ui/bits";
 import { type Item, SecretField, SecretPage } from "@/ui/secret-page";
 import { api, at, post, type Site } from "@/state/api";
 import { useVault } from "@/state/vault";
@@ -65,15 +70,23 @@ function Fields({ item, notes }: { item: Item | null; notes: ReactNode }) {
   const [symbols, setSymbols] = useState(true);
   return (
     <>
-      {!item && <label className="lab">Site<input className="in" name="site_name" placeholder="github.com" required autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>}
-      <label className="lab">Username<input className="in" name="username" defaultValue={item?.second} required={!item} autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>
+      {!item && <Line label="Site" name="site_name" placeholder="github.com" required />}
+      <Line label="Username" name="username" defaultValue={item?.second} required={!item} />
       <SecretField label="Password" old={Boolean(item)} value={secret} change={setSecret} />
-      <div className="stack">
-        <label className="lab">Length: {length}<input type="range" min={12} max={48} value={length} onChange={(event) => setLength(Number(event.target.value))} /></label>
-        <label className="tick"><input type="checkbox" checked={symbols} onChange={(event) => setSymbols(event.target.checked)} />Include symbols</label>
-        <button type="button" className="btn sm" onClick={() => setSecret(makePassword(length, symbols))}>Generate a password</button>
+      <div className="grid gap-3 rounded-2xl border p-3">
+        <Field>
+          <FieldTitle id="length">Length: {length}</FieldTitle>
+          <Slider aria-labelledby="length" min={12} max={48} value={[length]} onValueChange={(value) => setLength([value].flat()[0])} />
+        </Field>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Field orientation="horizontal" className="w-auto">
+            <Checkbox id="symbols" checked={symbols} onCheckedChange={setSymbols} />
+            <FieldLabel htmlFor="symbols">Include symbols</FieldLabel>
+          </Field>
+          <Button variant="outline" size="sm" onClick={() => setSecret(makePassword(length, symbols))}>Generate a password</Button>
+        </div>
       </div>
-      <label className="lab">Sign-in page (optional)<input className="in" name="login_url" type="url" defaultValue={item?.url} placeholder="https://github.com/login" autoComplete="off" /></label>
+      <Line label="Sign-in page (optional)" name="login_url" type="url" defaultValue={item?.url} placeholder="https://github.com/login" />
       {notes}
     </>
   );

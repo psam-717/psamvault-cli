@@ -1,7 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Icon } from "@/ui/icon";
+import { ChevronDown, ListFilter } from "lucide-react";
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { cn } from "@/lib/utils";
+import { Line } from "@/ui/bits";
 import { type Item, SecretField, SecretPage } from "@/ui/secret-page";
 import { api, at, post, type Key } from "@/state/api";
 import { useVault } from "@/state/vault";
@@ -55,9 +62,9 @@ export default function Keys() {
       forget={(name) => setKeys((rows) => rows.filter((key) => key.name !== name))}
       form={(item, notes) => (
         <>
-          {!item && <label className="lab">Name<input className="in" name="name" required autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>}
-          <label className="lab">Service<input className="in" name="service" defaultValue={item?.second} placeholder="OpenAI" required={!item} autoComplete="off" /></label>
-          {!item && <label className="lab">Project (optional)<input className="in" name="project" defaultValue={scope.under ? scope.label : ""} placeholder="Leave empty for a standalone key" autoComplete="off" autoCapitalize="none" spellCheck={false} /></label>}
+          {!item && <Line label="Name" name="name" required />}
+          <Line label="Service" name="service" defaultValue={item?.second} placeholder="OpenAI" required={!item} />
+          {!item && <Line label="Project (optional)" name="project" defaultValue={scope.under ? scope.label : ""} placeholder="Leave empty for a standalone key" />}
           <SecretField label="Key" old={Boolean(item)} />
           {notes}
         </>
@@ -80,49 +87,29 @@ export default function Keys() {
 
 function Scopes({ scopes, scope, keys, choose }: { scopes: Scope[]; scope: Scope; keys: Key[]; choose: (id: string) => void }) {
   const [open, setOpen] = useState(false);
-  const holder = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    holder.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus();
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !holder.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
-
-  const shut = () => { setOpen(false); button.current?.focus(); };
-  const move = (event: React.KeyboardEvent) => {
-    if (event.key === "Escape" && open) return shut();
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (!step || !open) return;
-    event.preventDefault();
-    const choices = [...holder.current!.querySelectorAll<HTMLElement>("[role=radio]")];
-    const now = choices.indexOf(document.activeElement as HTMLElement);
-    choices[(now + step + choices.length) % choices.length].focus();
-  };
-
+  const count = (one: Scope) => keys.filter(one.has).length;
   return (
-    <div className="holder" ref={holder} onKeyDown={move}>
-      <button type="button" className="btn" ref={button} aria-expanded={open} aria-controls="scopes" onClick={() => setOpen(!open)}>
-        <Icon name="filter" />{scope.under ? `${scope.label} project` : scope.label}
-        <span className="mut">{keys.filter(scope.has).length}</span><Icon name="down" />
-      </button>
-      {open && (
-        <div className="pop" id="scopes" role="radiogroup" aria-label="Which keys to show">
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<Button variant="outline" className="justify-self-start" />}>
+        <ListFilter data-icon="inline-start" />{scope.under ? `${scope.label} project` : scope.label}
+        <Badge variant="secondary">{count(scope)}</Badge><ChevronDown data-icon="inline-end" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="max-h-(--available-height) w-80 overflow-y-auto p-2">
+        <RadioGroup aria-label="Which keys to show" className="gap-0.5" value={scope.id} onValueChange={(id) => choose(String(id))}>
           {scopes.map((one) => (
-            <button
-              type="button" key={one.id} role="radio" aria-checked={one.id === scope.id} tabIndex={one.id === scope.id ? 0 : -1}
-              className={`pick${one.under ? " under" : ""}`} onClick={() => { choose(one.id); shut(); }}
+            // The arrow keys also choose, and have a click with no count. Only a real click or Enter closes.
+            <Label
+              key={one.id} className={cn("items-start gap-3 rounded-xl px-3 py-2 leading-snug hover:bg-muted", one.under && "pl-10")}
+              onClick={(event) => { if (event.detail) setOpen(false); }}
+              onKeyDown={(event) => { if (event.key === "Enter") setOpen(false); }}
             >
-              <Icon name="tick" /><b>{one.label}</b><span className="n">{keys.filter(one.has).length}</span>
-              {one.help && <small>{one.help}</small>}
-            </button>
+              <RadioGroupItem value={one.id} className="mt-0.5" />
+              <span className="flex-1 wrap-anywhere">{one.label}{one.help && <span className="block text-xs font-normal text-muted-foreground">{one.help}</span>}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{count(one)}</span>
+            </Label>
           ))}
-        </div>
-      )}
-    </div>
+        </RadioGroup>
+      </PopoverContent>
+    </Popover>
   );
 }

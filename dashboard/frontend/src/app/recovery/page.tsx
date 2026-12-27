@@ -1,14 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
-import type { Field } from "@/ui/question";
+import { Button } from "@/components/ui/button";
+import { ItemGroup } from "@/components/ui/item";
+import { type Blank, Notice, Row, Waiting } from "@/ui/bits";
 import { shortDate } from "@/ui/words";
 import { useAccount } from "@/state/account";
 import { type Account, post } from "@/state/api";
 import { useVault } from "@/state/vault";
 
-const LOGIN: Field = { id: "password", label: "Login password", type: "password" };
-const passphrase = (label: string): Field[] => [
+const LOGIN: Blank = { id: "password", label: "Login password", type: "password" };
+const passphrase = (label: string): Blank[] => [
   { id: "passphrase", label, type: "password" },
   { id: "confirm", label: "Type it again", type: "password" },
 ];
@@ -127,35 +128,31 @@ export default function Recovery() {
     },
   });
 
-  if (!account) return <><h1>Login and recovery</h1><p className="mut" role="status">Reading your account…</p></>;
+  if (!account) return <><h1>Login and recovery</h1><Waiting>Reading your account…</Waiting></>;
   return (
     <>
       <h1>Login and recovery</h1>
-      {!hasBackup && !hasCodes && <p className="note w narrow">If you forget your login password now, nobody can open your vault. Add a backup or make recovery codes first.</p>}
-      <section className="narrow">
-        <Part title="Login password" text="Use a new password for psamvault. Your other computers will need it the next time they sign in.">
-          <button type="button" className="btn" onClick={changePassword}>Change password</button>
-        </Part>
-        <Part title="Recovery codes" text={hasCodes ? `${account.codes} of 8 codes left. One code gets you back in if you forget your login password.` : "You have no codes. One code gets you back in if you forget your login password."}>
-          <button type="button" className="btn" onClick={makeCodes}>{hasCodes ? "Make new codes" : "Make codes"}</button>
-        </Part>
-        <Part title="Backup for a new computer" text={aboutBackups(account)}>
-          {hasBackup && <button type="button" className="btn" onClick={check}>Check it works</button>}
-          {hasBackup && <button type="button" className="btn" onClick={() => backup(true)}>Change passphrase</button>}
-          <button type="button" className="btn" onClick={() => backup(false)}>Add a backup</button>
-        </Part>
-        <Part title="Vault key" text="Replace it if a kit file, a recovery code or a computer may be in the wrong hands. Every saved item is locked again with the new key.">
-          <button type="button" className="btn" onClick={replaceKey}>Replace key</button>
-        </Part>
-        <Part title="Copy of your vault" text="Save everything to one encrypted file, or bring a file like that back in.">
-          <button type="button" className="btn" onClick={exportAll}>Export</button>
-          <button type="button" className="btn" onClick={importAll}>Import</button>
-        </Part>
-      </section>
+      {!hasBackup && !hasCodes && <div className="max-w-4xl"><Notice>If you forget your login password now, nobody can open your vault. Add a backup or make recovery codes first.</Notice></div>}
+      <ItemGroup className="max-w-4xl gap-3">
+        <Row title="Login password" text="Use a new password for psamvault. Your other computers will need it the next time they sign in.">
+          <Button variant="outline" onClick={changePassword}>Change password</Button>
+        </Row>
+        <Row title="Recovery codes" text={hasCodes ? `${account.codes} of 8 codes left. One code gets you back in if you forget your login password.` : "You have no codes. One code gets you back in if you forget your login password."}>
+          <Button variant="outline" onClick={makeCodes}>{hasCodes ? "Make new codes" : "Make codes"}</Button>
+        </Row>
+        <Row title="Backup for a new computer" text={aboutBackups(account)}>
+          {hasBackup && <Button variant="outline" onClick={check}>Check it works</Button>}
+          {hasBackup && <Button variant="outline" onClick={() => backup(true)}>Change passphrase</Button>}
+          <Button variant="outline" onClick={() => backup(false)}>Add a backup</Button>
+        </Row>
+        <Row title="Vault key" text="Replace it if a kit file, a recovery code or a computer may be in the wrong hands. Every saved item is locked again with the new key.">
+          <Button variant="outline" onClick={replaceKey}>Replace key</Button>
+        </Row>
+        <Row title="Copy of your vault" text="Save everything to one encrypted file, or bring a file like that back in.">
+          <Button variant="outline" onClick={exportAll}>Export</Button>
+          <Button variant="outline" onClick={importAll}>Import</Button>
+        </Row>
+      </ItemGroup>
     </>
   );
 }
-
-const Part = ({ title, text, children }: { title: string; text: string; children: ReactNode }) => (
-  <div className="line"><div><h2>{title}</h2><p className="mut">{text}</p></div><div className="wrap">{children}</div></div>
-);

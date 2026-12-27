@@ -1,25 +1,32 @@
 "use client";
 
-import Link from "next/link";
+import { ChevronDown, CircleCheck, CircleX, type LucideIcon, PowerOff, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Icon, type IconName } from "@/ui/icon";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { Lead, LinkButton, Notice, Waiting } from "@/ui/bits";
 import { ago, when } from "@/ui/words";
 import type { Agent } from "@/state/api";
 import { useVault } from "@/state/vault";
 
-const STATUS: Record<Agent["status"], { label: string; tone: string; icon: IconName; box: string }> = {
-  healthy: { label: "Healthy", tone: "ok", icon: "good", box: "" },
-  attention: { label: "Needs attention", tone: "wa", icon: "warn", box: "w" },
-  silent: { label: "Not responding", tone: "er", icon: "bad", box: "b" },
-  off: { label: "Off", tone: "mut", icon: "off", box: "" },
+const STATUS: Record<Agent["status"], { label: string; tone: string; icon: LucideIcon }> = {
+  healthy: { label: "Healthy", tone: "text-good", icon: CircleCheck },
+  attention: { label: "Needs attention", tone: "text-warn", icon: TriangleAlert },
+  silent: { label: "Not responding", tone: "text-destructive", icon: CircleX },
+  off: { label: "Off", tone: "text-muted-foreground", icon: PowerOff },
 };
 const VAULT: Record<string, string> = { ok: "Opens", locked: "Keychain locked", "signed-out": "Signed out", expired: "Login ended" };
 const EVERY = 15_000;
 
-const Status = ({ of }: { of: Agent["status"] }) => {
-  const { label, tone, icon } = STATUS[of];
-  return <span className={`st ${tone}`}><Icon name={icon} />{label}</span>;
-};
+function Status({ of }: { of: Agent["status"] }) {
+  const { label, tone, icon: Icon } = STATUS[of];
+  return <Badge variant="outline" className={tone}><Icon data-icon="inline-start" />{label}</Badge>;
+}
 const lastUse = ({ last }: Agent) => (last ? `${last.what}${last.entry ? `: ${last.entry}` : ""}` : "Nothing yet");
 
 export default function Agents() {
@@ -36,35 +43,43 @@ export default function Agents() {
   const agent = agents?.find((one) => one.id === chosen) ?? agents?.[0];
   return (
     <>
-      <header className="intro">
-        <h1>Connected agents</h1>
-        <p className="mut">Each agent runs its own copy of psamvault-mcp. This list updates by itself while the page is open.</p>
-      </header>
-      {!agents && <p className="mut" role="status">Looking for agents…</p>}
+      <Lead title="Connected agents">Each agent runs its own copy of psamvault-mcp. This list updates by itself while the page is open.</Lead>
+      {!agents && <Waiting rows={3}>Looking for agents…</Waiting>}
       {agents && !agent && (
-        <div className="stack narrow">
-          <h2>No agents yet</h2>
-          <p className="mut">An agent appears here once it starts a psamvault-mcp newer than 0.8.0. Update psamvault-mcp, then start a new session in your agent.</p>
-        </div>
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyTitle>No agents yet</EmptyTitle>
+            <EmptyDescription>An agent appears here once it starts a psamvault-mcp newer than 0.8.0. Update psamvault-mcp, then start a new session in your agent.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       )}
       {agents && agent && (
-        <div className="split">
-          <section className="scroll" aria-label="Agents">
-            <table className="t">
-              <thead><tr><th scope="col">Agent</th><th scope="col">Status</th><th scope="col" className="hide2">Last used</th><th scope="col" className="hide">Version</th></tr></thead>
-              <tbody>
-                {agents.map((one) => (
-                  <tr key={one.id} className={one.id === agent.id ? "sel" : undefined}>
-                    <th scope="row"><button type="button" className="row" onClick={() => setChosen(one.id)}>{one.name}</button></th>
-                    <td><Status of={one.status} /></td>
-                    <td className="mut hide2">{lastUse(one)}{one.last && <span className="sub">{when(one.last.at)}</span>}</td>
-                    <td className="mono hide">{one.version}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="grid min-w-0 gap-3">
+            <section aria-label="Agents" className="overflow-hidden rounded-2xl border bg-card">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col" className="pl-4">Agent</TableHead><TableHead scope="col">Status</TableHead>
+                    <TableHead scope="col" className="hidden md:table-cell">Last used</TableHead><TableHead scope="col" className="hidden lg:table-cell">Version</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {agents.map((one) => (
+                    <TableRow key={one.id} data-state={one.id === agent.id ? "selected" : undefined}>
+                      <TableHead scope="row" className="pl-4 whitespace-normal">
+                        <button type="button" className="w-full rounded-md py-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => setChosen(one.id)}>{one.name}</button>
+                      </TableHead>
+                      <TableCell><Status of={one.status} /></TableCell>
+                      <TableCell className="hidden whitespace-normal text-muted-foreground md:table-cell">{lastUse(one)}{one.last && <span className="block text-xs">{when(one.last.at)}</span>}</TableCell>
+                      <TableCell className="hidden font-mono text-xs lg:table-cell">{one.version}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </section>
             <Meanings />
-          </section>
+          </div>
           <Details agent={agent} />
         </div>
       )}
@@ -78,37 +93,46 @@ function Details({ agent }: { agent: Agent }) {
     [off ? "Last connected" : "Connected", when(agent.started_at)],
     off
       ? ["Session", agent.ended_at ? "Ended normally" : "Stopped without saying so"]
-      : ["Last check-in", ago(agent.seen_at), agent.status === "silent" ? "er" : ""],
+      : ["Last check-in", ago(agent.seen_at), agent.status === "silent" ? "text-destructive" : ""],
   ];
   if (!off) {
     const vault = agent.status === "silent" ? "Unknown" : VAULT[agent.vault ?? ""] ?? "Not used yet";
-    rows.push(["Vault", vault, agent.status === "attention" && agent.vault !== "ok" && VAULT[agent.vault ?? ""] ? "wa" : ""]);
-    rows.push(["psamvault-mcp", `${agent.version ?? "Unknown"}${agent.outdated ? ", restart needed" : ""}`, agent.outdated ? "wa" : ""]);
+    rows.push(["Vault", vault, agent.status === "attention" && agent.vault !== "ok" && VAULT[agent.vault ?? ""] ? "text-warn" : ""]);
+    rows.push(["psamvault-mcp", `${agent.version ?? "Unknown"}${agent.outdated ? ", restart needed" : ""}`, agent.outdated ? "text-warn" : ""]);
   }
   if (agent.client_version) rows.push([`${agent.name} version`, agent.client_version]);
   return (
-    <aside className="side" aria-label={agent.name}>
-      <div className="stack"><h2>{agent.name}</h2><Status of={agent.status} /></div>
-      {agent.fix && <p className={`note ${STATUS[agent.status].box}`}>{agent.fix}</p>}
-      <div className="stack">
-        {rows.map(([label, text, tone]) => (
-          <div className="pair" key={label}><span className="mut">{label}</span><span className={tone}>{text}</span></div>
-        ))}
-      </div>
-      <Link className="btn sm" href="/activity">See what agents did</Link>
+    <aside aria-label={agent.name}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="wrap-anywhere"><h2>{agent.name}</h2></CardTitle>
+          <CardDescription><Status of={agent.status} /></CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          {agent.fix && (off ? <p>{agent.fix}</p> : <Notice tone={agent.status === "silent" ? "bad" : "warn"}>{agent.fix}</Notice>)}
+          <dl className="grid gap-2">
+            {rows.map(([label, text, tone]) => (
+              <div className="flex justify-between gap-4" key={label}><dt className="text-muted-foreground">{label}</dt><dd className={cn("text-right wrap-anywhere", tone)}>{text}</dd></div>
+            ))}
+          </dl>
+        </CardContent>
+        <CardFooter><LinkButton href="/activity">See what agents did</LinkButton></CardFooter>
+      </Card>
     </aside>
   );
 }
 
 const Meanings = () => (
-  <details className="more">
-    <summary>What each status means</summary>
-    <div className="stack">
+  <Collapsible>
+    <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="group" />}>
+      What each status means<ChevronDown data-icon="inline-end" className="transition-transform group-aria-expanded:rotate-180" />
+    </CollapsibleTrigger>
+    <CollapsibleContent className="grid max-w-[66ch] gap-2 px-3 pt-3">
       <p><strong>Healthy.</strong> Running, checked in within the last two minutes, and able to open the vault.</p>
       <p><strong>Needs attention.</strong> Running, but something will stop it working: an old version, a locked keychain or an ended login.</p>
       <p><strong>Not responding.</strong> The process exists but has stopped checking in.</p>
       <p><strong>Off.</strong> The agent closed, or its session ended.</p>
-      <p className="mut">An agent tells psamvault its own name, so the name helps you recognise it. It isn’t proof of who it is, and permissions never depend on it.</p>
-    </div>
-  </details>
+      <p className="text-muted-foreground">An agent tells psamvault its own name, so the name helps you recognise it. It isn’t proof of who it is, and permissions never depend on it.</p>
+    </CollapsibleContent>
+  </Collapsible>
 );

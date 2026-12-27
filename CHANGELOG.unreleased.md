@@ -20,7 +20,7 @@
 
 ## Changed
 
-- The dashboard's pages are built with Next.js. Nothing changes for installing: the built pages come with the package.
+- The dashboard's pages are built with Next.js and shadcn/ui components. Nothing changes for installing: the built pages come with the package.
 
 ## Fixed
 

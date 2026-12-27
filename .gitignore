@@ -27,6 +27,7 @@ node_modules/
 dashboard/frontend/.next/
 dashboard/frontend/out/
 dashboard/frontend/next-env.d.ts
+!dashboard/frontend/src/lib/
 *.tsbuildinfo
 
 # =============================================================================

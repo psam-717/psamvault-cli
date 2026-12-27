@@ -1,18 +1,23 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { FieldDescription, FieldError, FieldGroup } from "@/components/ui/field";
+import { Item, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import { Spinner } from "@/components/ui/spinner";
 import { post, type SignedIn } from "@/state/api";
 import { useVault } from "@/state/vault";
-import { answersOf, type Answers, type Field } from "./question";
+import { type Blank, BlankLine, Notice } from "./bits";
+import { answersOf, type Answers } from "./question";
 
-const username: Field = { id: "username", label: "Username" };
-const twice = (label: string): Field[] => [
+const username: Blank = { id: "username", label: "Username" };
+const twice = (label: string): Blank[] => [
   { id: "password", label, type: "password" },
   { id: "confirm", label: "Type it again", type: "password" },
 ];
 
 type Way = {
-  name: string; when: string; title: string; fields: Field[]; ok: string; help: string;
+  name: string; when: string; title: string; fields: Blank[]; ok: string; help: string;
   send: (typed: Answers) => Promise<SignedIn>;
 };
 
@@ -82,31 +87,35 @@ export function SignIn({ why }: { why: string }) {
   }
 
   return (
-    <div className="two">
-      <nav className="ways" aria-label="Ways in">
-        <strong className="brand">psamvault</strong>
-        <div>
+    <div className="grid min-h-svh md:grid-cols-[5fr_7fr]">
+      <nav aria-label="Ways in" className="flex flex-col justify-between gap-6 border-b bg-sidebar px-4 py-6 text-sidebar-foreground md:border-r md:border-b-0 md:px-10 md:py-10">
+        <strong className="px-4 text-lg font-semibold text-sidebar-accent-foreground">psamvault</strong>
+        <div className="grid gap-1">
           {WAYS.map((item, index) => (
-            <button type="button" key={item.name} aria-pressed={index === chosen} onClick={() => { setChosen(index); setError(""); }}>
-              <strong>{item.name}</strong><span>{item.when}</span>
-            </button>
+            <Item
+              key={item.name} size="sm"
+              className="text-left hover:bg-sidebar-accent focus-visible:ring-sidebar-ring aria-pressed:bg-sidebar-accent aria-pressed:text-sidebar-accent-foreground"
+              render={<button type="button" aria-pressed={index === chosen} onClick={() => { setChosen(index); setError(""); }} />}
+            >
+              <ItemContent>
+                <ItemTitle className="text-base">{item.name}</ItemTitle>
+                <ItemDescription className="text-sidebar-foreground">{item.when}</ItemDescription>
+              </ItemContent>
+            </Item>
           ))}
         </div>
-        <p>Your password is typed on this computer and stays on it. The psamvault server never receives it.</p>
+        <p className="max-w-[44ch] px-4">Your password is typed on this computer and stays on it. The psamvault server never receives it.</p>
       </nav>
-      <main className="gate">
-        <form key={chosen} onSubmit={submit}>
-          <h1>{way.title}</h1>
-          {why && !error && <p className="note w">{why}</p>}
-          {way.fields.map((field, index) => (
-            <label className="lab" key={field.id}>
-              {field.label}
-              <input className="in" name={field.id} type={field.type ?? "text"} required={!field.optional} autoComplete="off" autoCapitalize="none" spellCheck={false} autoFocus={index === 0} />
-            </label>
-          ))}
-          {error && <p className="er" role="alert">{error}</p>}
-          <button type="submit" className="btn pri" disabled={busy}>{busy ? "Working…" : way.ok}</button>
-          <p className="mut">{way.help}</p>
+      <main className="grid content-center px-6 py-10 md:px-16">
+        <form key={chosen} onSubmit={submit} className="w-full max-w-sm">
+          <FieldGroup className="gap-5">
+            <h1>{way.title}</h1>
+            {why && !error && <Notice>{why}</Notice>}
+            {way.fields.map((field, index) => <BlankLine key={field.id} {...field} autoFocus={index === 0} />)}
+            <FieldError>{error}</FieldError>
+            <Button type="submit" size="lg" disabled={busy}>{busy && <Spinner />}{busy ? "Working…" : way.ok}</Button>
+            <FieldDescription>{way.help}</FieldDescription>
+          </FieldGroup>
         </form>
       </main>
     </div>

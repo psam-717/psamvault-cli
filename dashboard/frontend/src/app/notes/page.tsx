@@ -1,5 +1,6 @@
 "use client";
 
+import { Line, Waiting } from "@/ui/bits";
 import { type Item, SecretField, SecretPage } from "@/ui/secret-page";
 import { api, at, post, type Note } from "@/state/api";
 import { useVault } from "@/state/vault";
@@ -11,7 +12,7 @@ const WORDS = {
 
 export default function Notes() {
   const { notes, setNotes } = useVault();
-  if (!notes) return <><h1>{WORDS.title}</h1><p className="mut" role="status">Reading your notes…</p></>;
+  if (!notes) return <><h1>{WORDS.title}</h1><Waiting>Reading your notes…</Waiting></>;
   const items = notes.map((note): Item => ({
     name: note.title, title: note.title, second: note.category, updated: note.updated_at, notes: false,
   }));
@@ -23,8 +24,8 @@ export default function Notes() {
       forget={(name) => setNotes((rows) => rows.filter((note) => note.title !== name))}
       form={(item) => (
         <>
-          {!item && <label className="lab">Title<input className="in" name="title" placeholder="home-wifi" required autoComplete="off" /></label>}
-          <label className="lab">Category (optional)<input className="in" name="category" defaultValue={item?.second} autoComplete="off" /></label>
+          {!item && <Line label="Title" name="title" placeholder="home-wifi" required />}
+          <Line label="Category (optional)" name="category" defaultValue={item?.second} />
           <SecretField label="Note" old={Boolean(item)} rows={6} />
         </>
       )}

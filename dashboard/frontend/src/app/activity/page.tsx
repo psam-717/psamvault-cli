@@ -1,7 +1,12 @@
 "use client";
 
+import { CircleCheck, CircleX } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Icon } from "@/ui/icon";
+import { Badge } from "@/components/ui/badge";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Waiting } from "@/ui/bits";
 import { when } from "@/ui/words";
 import { get, type Happened } from "@/state/api";
 import { useVault } from "@/state/vault";
@@ -17,36 +22,48 @@ const who = (row: Happened) => (row.who === "you" ? "You" : row.agent ?? (row.wh
 export default function Activity() {
   const { attempt } = useVault();
   const [rows, setRows] = useState<Happened[] | null>(null);
-  const [tab, setTab] = useState(0);
   useEffect(() => { attempt(async () => setRows((await get<{ rows: Happened[] }>("/activity")).rows)); }, [attempt]);
-  const shown = rows?.filter(TABS[tab][1]);
   return (
-    <>
-      <header className="head">
+    <Tabs defaultValue={TABS[0][0]} className="gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <h1>Activity</h1>
-        <div className="wrap" role="group" aria-label="Which activity to show">
-          {TABS.map(([label], index) => (
-            <button type="button" key={label} className={`btn sm${tab === index ? " pri" : ""}`} aria-pressed={tab === index} onClick={() => setTab(index)}>{label}</button>
-          ))}
-        </div>
+        <TabsList aria-label="Which activity to show">
+          {TABS.map(([label]) => <TabsTrigger key={label} value={label} className="rounded-full px-3">{label}</TabsTrigger>)}
+        </TabsList>
       </header>
-      {!shown ? <p className="mut" role="status">Reading the list…</p> : (
-        <div className="scroll">
-          <table className="t log">
-            <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Password or key</th><th scope="col">Result</th></tr></thead>
-            <tbody>
-              {shown.map((row, index) => (
-                <tr key={`${row.at} ${index}`}>
-                  <td className="mut">{when(row.at)}</td><td>{who(row)}</td><td>{row.what}</td><td>{row.entry}</td>
-                  <td><span className={`st ${row.tone === "refused" ? "er" : "ok"}`}><Icon name={row.tone === "refused" ? "bad" : "good"} />{row.result}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!shown.length && <p className="mut none">Nothing here yet.</p>}
-        </div>
-      )}
-      <p className="mut">This list never holds a password or key. It is kept only on this computer.</p>
-    </>
+      {TABS.map(([label, wanted]) => (
+        <TabsContent key={label} value={label}>
+          {rows ? <Log rows={rows.filter(wanted)} /> : <Waiting>Reading the list…</Waiting>}
+        </TabsContent>
+      ))}
+      <p className="text-muted-foreground">This list never holds a password or key. It is kept only on this computer.</p>
+    </Tabs>
   );
 }
+
+const Log = ({ rows }: { rows: Happened[] }) => (
+  <div className="overflow-hidden rounded-2xl border bg-card">
+    <Table className="min-w-160">
+      <TableHeader>
+        <TableRow>
+          <TableHead scope="col" className="pl-4">When</TableHead><TableHead scope="col">Who</TableHead><TableHead scope="col">What</TableHead>
+          <TableHead scope="col">Password or key</TableHead><TableHead scope="col">Result</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row, index) => (
+          <TableRow key={`${row.at} ${index}`}>
+            <TableCell className="pl-4 text-muted-foreground">{when(row.at)}</TableCell><TableCell>{who(row)}</TableCell>
+            <TableCell className="whitespace-normal">{row.what}</TableCell><TableCell className="whitespace-normal wrap-anywhere">{row.entry}</TableCell>
+            <TableCell>
+              {row.tone === "refused"
+                ? <Badge variant="outline" className="text-destructive"><CircleX data-icon="inline-start" />{row.result}</Badge>
+                : <Badge variant="outline" className="text-good"><CircleCheck data-icon="inline-start" />{row.result}</Badge>}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+    {!rows.length && <Empty><EmptyDescription>Nothing here yet.</EmptyDescription></Empty>}
+  </div>
+);

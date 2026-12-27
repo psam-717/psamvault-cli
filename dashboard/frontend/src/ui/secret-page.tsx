@@ -1,12 +1,19 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Empty, EmptyContent, EmptyDescription } from "@/components/ui/empty";
+import { Field, FieldError, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { api, at, post, type Rule } from "@/state/api";
 import { useVault } from "@/state/vault";
-import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./dialog";
-import { Icon } from "./icon";
-import { answersOf, type Answers } from "./question";
+import { IconButton, LinkButton, Notice, Search } from "./bits";
+import { answersOf, DIALOG, MIDDLE, type Answers } from "./question";
 import { reach, reachInWords, shortDate } from "./words";
 
 /** One saved password, key or note, without anything secret in it. */
@@ -72,54 +79,58 @@ export function SecretPage({ words, items, kind, secretField, filter, filtered, 
 
   return (
     <>
-      <header className="head">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <h1>{words.title}</h1>
-        <div className="wrap">
-          <input className="in" id="search" type="search" aria-label={words.search} placeholder={words.search} value={query} onChange={(event) => setQuery(event.target.value)} />
-          <button type="button" className="btn pri" onClick={() => show("add")}><Icon name="plus" />{words.add}</button>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <Search label={words.search} value={query} change={setQuery} />
+          <Button onClick={() => show("add")}><Plus data-icon="inline-start" />{words.add}</Button>
         </div>
       </header>
       <Notices />
       {filter}
-      <section className="scroll" aria-label={words.title}>
-        <table className="t">
-          <thead>
-            <tr>
-              <th scope="col" style={{ width: "36%" }}>{words.name}</th>
-              <th scope="col">{words.second}</th>
-              {hasRules && <th scope="col" className="hide2">Agent access</th>}
-              <th scope="col" className="hide">Updated</th>
-              <th scope="col" className="acts" style={{ width: 126 }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+      <section aria-label={words.title} className="overflow-hidden rounded-2xl border bg-card">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" className="pl-4 sm:w-2/5">{words.name}</TableHead>
+              <TableHead scope="col" className="hidden sm:table-cell">{words.second}</TableHead>
+              {hasRules && <TableHead scope="col" className="hidden lg:table-cell">Agent access</TableHead>}
+              <TableHead scope="col" className="hidden lg:table-cell">Updated</TableHead>
+              <TableHead scope="col" className="w-0 pr-4 text-right">Actions</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {shown.map((one) => (
-              <tr key={one.name}>
-                <th scope="row">
-                  <button type="button" className="row" onClick={() => show("view", one)}>{one.title}{one.under && <span className="sub">{one.under}</span>}</button>
-                </th>
-                <td>{one.second}</td>
-                {hasRules && <td className="mut hide2">{reach(rules.get(one.name))}</td>}
-                <td className="mut hide">{shortDate(one.updated) || "Today"}</td>
-                <td className="acts">
-                  <button type="button" className="ib" title="View" aria-label={`View ${one.title}`} onClick={() => show("view", one)}><Icon name="view" /></button>
-                  <button type="button" className="ib" title="Update" aria-label={`Update ${one.title}`} onClick={() => show("update", one)}><Icon name="edit" /></button>
-                  <button type="button" className="ib del" title="Delete" aria-label={`Delete ${one.title}`} onClick={() => remove(one)}><Icon name="bin" /></button>
-                </td>
-              </tr>
+              <TableRow key={one.name}>
+                <TableHead scope="row" className="h-auto py-2 pl-4 whitespace-normal">
+                  <button type="button" className="w-full rounded-md py-1 text-left wrap-anywhere outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => show("view", one)}>
+                    {one.title}
+                    {one.under && <span className="block text-xs font-normal text-muted-foreground">{one.under}</span>}
+                    {one.second && <span className="block text-xs font-normal text-muted-foreground sm:hidden">{one.second}</span>}
+                  </button>
+                </TableHead>
+                <TableCell className="hidden whitespace-normal wrap-anywhere sm:table-cell">{one.second}</TableCell>
+                {hasRules && <TableCell className="hidden text-muted-foreground lg:table-cell">{reach(rules.get(one.name))}</TableCell>}
+                <TableCell className="hidden text-muted-foreground lg:table-cell">{shortDate(one.updated) || "Today"}</TableCell>
+                <TableCell className="py-2 pr-3 text-right">
+                  <IconButton label={`View ${one.title}`} tip="View" onClick={() => show("view", one)}><Eye /></IconButton>
+                  <IconButton label={`Update ${one.title}`} tip="Update" onClick={() => show("update", one)}><Pencil /></IconButton>
+                  <IconButton label={`Delete ${one.title}`} tip="Delete" className="hover:text-destructive" onClick={() => remove(one)}><Trash2 /></IconButton>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {!shown.length && (
-          <p className="mut none">
-            {query ? `Nothing here matches “${query}”. ` : filtered ? "Nothing here. " : words.empty}
-            {(query || filtered) && <button type="button" className="btn sm" onClick={() => { setQuery(""); clearFilter?.(); }}>Show everything</button>}
-          </p>
+          <Empty>
+            <EmptyDescription>{query ? `Nothing here matches “${query}”.` : filtered ? "Nothing here." : words.empty}</EmptyDescription>
+            {(query || filtered) && <EmptyContent><Button variant="outline" size="sm" onClick={() => { setQuery(""); clearFilter?.(); }}>Show everything</Button></EmptyContent>}
+          </Empty>
         )}
       </section>
       {/* A click beside a half-filled form must not throw it away. */}
       <Dialog open={open} onOpenChange={setOpen} disablePointerDismissal={shows.what !== "view"}>
-        <DialogContent>
+        <DialogContent className={DIALOG}>
           {shows.what === "view" && shows.item ? (
             <Details {...{ words, kind, secretField, close }} item={shows.item} rule={rules.get(shows.item.name)} edit={() => show("update", shows.item)} remove={() => remove(shows.item!)} />
           ) : (
@@ -136,11 +147,9 @@ function Notices() {
   const trouble = (agents ?? []).filter((agent) => agent.status === "attention" || agent.status === "silent");
   if (!trouble.length) return null;
   return (
-    <div className="note w">
-      <Icon name="warn" className="wa" />
-      <span>{trouble.length === 1 ? trouble[0].fix : `${trouble.length} agents need a look.`}</span>
-      <Link className="btn sm" href="/agents">See agents</Link>
-    </div>
+    <Notice action={<LinkButton href="/agents">See agents</LinkButton>}>
+      {trouble.length === 1 ? trouble[0].fix : `${trouble.length} agents need a look.`}
+    </Notice>
   );
 }
 
@@ -186,45 +195,44 @@ function Details({ words, kind, secretField, item, rule, close, edit, remove }: 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{item.title}</DialogTitle>
+        <DialogTitle className="pr-8 leading-snug wrap-anywhere">{item.title}</DialogTitle>
         {item.under && <DialogDescription>{item.under}</DialogDescription>}
       </DialogHeader>
-      <DialogBody>
-        {item.second && <div><span className="mut">{words.second}</span><br />{item.second}</div>}
-        {item.url && <div style={{ overflowWrap: "anywhere" }}><span className="mut">Sign-in page</span><br />{item.url}</div>}
-        <div className="stack">
-          <span className="mut">{words.secret}</span>
-          <span className="mono secret">{secret ?? "•".repeat(14)}</span>
-          <div className="wrap">
-            <button type="button" className="btn sm" onClick={() => (secret === null ? attempt(async () => setSecret(await reveal())) : setSecret(null))}>{secret === null ? "Show" : "Hide"}</button>
-            <button type="button" className="btn sm" onClick={copy}>Copy</button>
-            {kind === "entries" && <button type="button" className="btn sm" disabled={opening} onClick={signIn}>Open and sign in</button>}
+      <div className={`${MIDDLE} grid content-start gap-5`}>
+        {item.second && <Fact name={words.second}>{item.second}</Fact>}
+        {item.url && <Fact name="Sign-in page">{item.url}</Fact>}
+        <div className="grid gap-2">
+          <Fact name={words.secret}><span data-secret className="mt-1 block max-h-64 overflow-auto rounded-xl bg-muted px-3 py-2 font-mono whitespace-pre-wrap">{secret ?? "•".repeat(14)}</span></Fact>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => (secret === null ? attempt(async () => setSecret(await reveal())) : setSecret(null))}>{secret === null ? "Show" : "Hide"}</Button>
+            <Button variant="outline" size="sm" onClick={copy}>Copy</Button>
+            {kind === "entries" && <Button variant="outline" size="sm" disabled={opening} onClick={signIn}>{opening && <Spinner />}Open and sign in</Button>}
           </div>
         </div>
-        {item.notes && (
-          <div className="part">
-            <span className="mut">Notes</span>
-            {notes === null
-              ? <div><button type="button" className="btn sm" onClick={() => attempt(async () => setNotes((await post<{ notes: string }>(at(kind, item.name, "/notes"))).notes))}>Show notes</button></div>
-              : <span className="secret">{notes}</span>}
-          </div>
-        )}
-        <div className="part">
-          <strong>Agent access</strong>
-          <p className="mut">{kind === "notes" ? "Agents have no way to use a note." : reachInWords(rule, words.noun)}</p>
-          <div className="wrap">
-            {kind !== "notes" && <Link className="btn sm" href={`/permissions?for=${encodeURIComponent(item.name)}`}>Change access</Link>}
-            <button type="button" className="btn sm" onClick={once}>Let an agent see it once</button>
+        {item.notes && (notes === null
+          ? <div><Button variant="outline" size="sm" onClick={() => attempt(async () => setNotes((await post<{ notes: string }>(at(kind, item.name, "/notes"))).notes))}>Show notes</Button></div>
+          : <Fact name="Notes"><span className="block max-h-64 overflow-auto whitespace-pre-wrap">{notes}</span></Fact>)}
+        <Separator />
+        <div className="grid gap-2">
+          <strong className="font-medium">Agent access</strong>
+          <p className="text-muted-foreground">{kind === "notes" ? "Agents have no way to use a note." : reachInWords(rule, words.noun)}</p>
+          <div className="flex flex-wrap gap-2">
+            {kind !== "notes" && <LinkButton href={`/permissions?for=${encodeURIComponent(item.name)}`}>Change access</LinkButton>}
+            <Button variant="outline" size="sm" onClick={once}>Let an agent see it once</Button>
           </div>
         </div>
-      </DialogBody>
+      </div>
       <DialogFooter>
-        <button type="button" className="btn bad" onClick={remove}>Delete</button>
-        <button type="button" className="btn" onClick={edit}>Update</button>
+        <Button variant="destructive" onClick={remove}>Delete</Button>
+        <Button onClick={edit}>Update</Button>
       </DialogFooter>
     </>
   );
 }
+
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div className="wrap-anywhere"><span className="text-muted-foreground">{name}</span><div>{children}</div></div>
+);
 
 type EditorProps = Pick<Props, "words" | "kind" | "form" | "save"> & { item: Item | null; saved: () => void };
 
@@ -251,37 +259,39 @@ function Editor({ words, kind, form, save, item, saved }: EditorProps) {
 
   // Notes that are not shown are not sent either, so saving cannot empty them.
   const notesField = notes === null ? (
-    <div className="stack">
-      <span className="lab">Notes</span>
-      <div><button type="button" className="btn sm" onClick={() => attempt(async () => setNotes((await post<{ notes: string }>(at(kind, item!.name, "/notes"))).notes))}>Show notes to change them</button></div>
-    </div>
-  ) : <label className="lab">Notes (optional)<textarea className="in" name="notes" rows={3} defaultValue={notes} /></label>;
+    <Field>
+      <FieldTitle>Notes</FieldTitle>
+      <div><Button variant="outline" size="sm" onClick={() => attempt(async () => setNotes((await post<{ notes: string }>(at(kind, item!.name, "/notes"))).notes))}>Show notes to change them</Button></div>
+    </Field>
+  ) : <Area label="Notes (optional)" name="notes" rows={3} defaultValue={notes} />;
 
   return (
-    <form onSubmit={submit}>
-      <DialogHeader><DialogTitle>{item ? `Update ${item.title}` : words.add}</DialogTitle></DialogHeader>
-      <DialogBody>
-        {form(item, notesField)}
-        {error && <p className="er" role="alert">{error}</p>}
-      </DialogBody>
+    <form onSubmit={submit} className="contents">
+      <DialogHeader><DialogTitle className="pr-8 leading-snug wrap-anywhere">{item ? `Update ${item.title}` : words.add}</DialogTitle></DialogHeader>
+      <div className={MIDDLE}>
+        <FieldGroup className="gap-5">
+          {form(item, notesField)}
+        </FieldGroup>
+      </div>
+      <FieldError>{error}</FieldError>
       <DialogFooter>
-        <DialogClose>Cancel</DialogClose>
-        <button type="submit" className="btn pri" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+        <Button type="submit" disabled={busy}>{busy && <Spinner />}{busy ? "Saving…" : "Save"}</Button>
       </DialogFooter>
     </form>
   );
 }
 
-/** The secret of an entry. Empty when updating means "keep the current one". */
-export function SecretField({ label, old, rows = 2, value, change }: { label: string; old: boolean; rows?: number; value?: string; change?: (text: string) => void }) {
-  return (
-    <label className="lab">
-      {label}
-      <textarea
-        className="in mono" name="secret" rows={rows} required={!old} spellCheck={false} autoComplete="off" autoCapitalize="none"
-        placeholder={old ? "Leave empty to keep the current one" : undefined}
-        {...(change ? { value, onChange: (event) => change(event.target.value) } : {})}
-      />
-    </label>
-  );
+function Area({ label, ...area }: Omit<React.ComponentProps<typeof Textarea>, "id"> & { label: string }) {
+  const id = useId();
+  return <Field><FieldLabel htmlFor={id}>{label}</FieldLabel><Textarea id={id} {...area} /></Field>;
 }
+
+/** The secret of an entry. Empty when updating means "keep the current one". */
+export const SecretField = ({ label, old, rows = 2, value, change }: { label: string; old: boolean; rows?: number; value?: string; change?: (text: string) => void }) => (
+  <Area
+    label={label} className="font-mono" name="secret" rows={rows} required={!old} spellCheck={false} autoComplete="off" autoCapitalize="none"
+    placeholder={old ? "Leave empty to keep the current one" : undefined}
+    {...(change ? { value, onChange: (event) => change(event.target.value) } : {})}
+  />
+);

@@ -1,12 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { type Agent, type Key, type Note, type Policy, type Site, ApiError, begin, get, listen, openWithCode, post } from "./api";
-import { FIRST, type Look, readLook, saveLook, wear } from "./look";
+import { FIRST, type Look, readLook, saveLook, shade, wear } from "./look";
+import { toast } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { Question, type Ask } from "@/ui/question";
 
 export type Status = "opening" | "open" | "signed-out" | "closed" | "broken";
-type Toast = { text: string; undo?: () => void };
 
 type Vault = {
   status: Status;
@@ -57,13 +59,11 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [agents, setAgents] = useState<Agent[] | null>(null);
   const [look, keepLook] = useState<Look>(FIRST);
   const [question, setQuestion] = useState<Ask | null>(null);
-  const [toast, setToast] = useState<Toast | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const phone = useIsMobile();
 
   const say = useCallback((text: string, undo?: () => void) => {
-    clearTimeout(timer.current);
-    setToast({ text, undo });
-    timer.current = setTimeout(() => setToast(null), undo ? 12_000 : 5_000);
+    toast.dismiss(); // one at a time, so an Undo always belongs to the last change
+    toast(text, undo ? { duration: 12_000, action: { label: "Undo", onClick: undo } } : { duration: 5_000 });
   }, []);
 
   const attempt = useCallback(async (task: () => Promise<unknown>) => {
@@ -181,16 +181,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     <Context value={value}>
       {children}
       {question && <Question key={question.title} ask={question} close={() => setQuestion((now) => (now === question ? null : now))} />}
-      <div aria-live="polite">
-        {toast && (
-          <div className="toast">
-            <span>{toast.text}</span>
-            {toast.undo && (
-              <button type="button" onClick={() => { const undo = toast.undo; setToast(null); undo?.(); }}>Undo</button>
-            )}
-          </div>
-        )}
-      </div>
+      {/* Where it does not cover the buttons of a dialog. */}
+      <Toaster theme={shade(look)} position={phone ? "top-center" : "bottom-right"} />
     </Context>
   );
 }

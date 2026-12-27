@@ -1,10 +1,22 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { X } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
-import { Icon } from "@/ui/icon";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Empty, EmptyDescription } from "@/components/ui/empty";
+import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { ItemGroup } from "@/components/ui/item";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { IconButton, Lead, Notice, Row, Search, Waiting } from "@/ui/bits";
 import { MODES, TOOLS, open } from "@/ui/words";
-import type { Mode, Policy, Rule } from "@/state/api";
+import type { Cell, Mode, Policy, Rule } from "@/state/api";
 import { useVault } from "@/state/vault";
 
 const LOOSE: Record<Mode, number> = { enforce: 0, standard: 1, audit: 2, off: 3 };
@@ -16,11 +28,8 @@ export default function Page() {
   useEffect(() => { attempt(loadPolicy); }, [attempt, loadPolicy]); // a terminal may have changed it
   return (
     <>
-      <header className="intro">
-        <h1>Agent permissions</h1>
-        <p className="mut">These rules cover every agent on this computer. Giving more access asks for your login password. Taking access away doesn’t.</p>
-      </header>
-      {policy ? <Suspense><Permissions policy={policy} /></Suspense> : <p className="mut" role="status">Reading the rules…</p>}
+      <Lead title="Agent permissions">These rules cover every agent on this computer. Giving more access asks for your login password. Taking access away doesn’t.</Lead>
+      {policy ? <Suspense><Permissions policy={policy} /></Suspense> : <Waiting>Reading the rules…</Waiting>}
     </>
   );
 }
@@ -44,35 +53,43 @@ function Permissions({ policy }: { policy: Policy }) {
 
   return (
     <>
-      {locked && <p className="note w">An agent opened this dashboard, so nothing can be changed here. Run pv dashboard yourself in a terminal to change permissions.</p>}
-      {policy.warnings.map((warning) => <p className="note w" key={warning}>{warning}</p>)}
-      <section className="stack">
-        <h2>Everywhere</h2>
-        <div className="seg">
+      {locked && <Notice>An agent opened this dashboard, so nothing can be changed here. Run pv dashboard yourself in a terminal to change permissions.</Notice>}
+      {policy.warnings.map((warning) => <Notice key={warning}>{warning}</Notice>)}
+      <section className="grid gap-3">
+        <h2 id="everywhere">Everywhere</h2>
+        <RadioGroup aria-labelledby="everywhere" className="sm:grid-cols-2 2xl:grid-cols-4" value={policy.mode} disabled={locked} onValueChange={(mode) => setMode(mode as Mode)}>
           {MODES.map(({ id, label, text: help }) => (
-            <button type="button" className="opt" key={id} aria-pressed={policy.mode === id} disabled={locked} onClick={() => setMode(id)}>
-              <strong>{label}</strong><span className="mut small">{help}</span>
-            </button>
+            <FieldLabel key={id} className="bg-card">
+              <Field orientation="horizontal">
+                <FieldContent><FieldTitle>{label}</FieldTitle><FieldDescription>{help}</FieldDescription></FieldContent>
+                <RadioGroupItem value={id} aria-label={label} />
+              </Field>
+            </FieldLabel>
           ))}
-        </div>
+        </RadioGroup>
       </section>
-      <section className="stack">
-        <div className="head">
+      <section className="grid grid-cols-[minmax(0,1fr)] gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <h2>Per password and key</h2>
-          {rules.length > 8 && <input className="in" id="search" type="search" aria-label="Search passwords and keys" placeholder="Search passwords and keys" value={query} onChange={(event) => setQuery(event.target.value)} />}
+          {rules.length > 8 && <Search label="Search passwords and keys" value={query} change={setQuery} />}
         </div>
-        <div className="wrap legend">
-          <Sample look="you" text="You allowed it" /><Sample look="rule" text="Allowed by a rule" /><Sample look="blocked" text="Blocked" />
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-muted-foreground">
+          <Sample cell="you" text="You allowed it" /><Sample cell="rule" text="Allowed by a rule" /><Sample cell="blocked" text="Blocked" />
         </div>
-        <div className="split">
-          <div className="scroll">
-            <table className="t perm">
-              <thead><tr><th scope="col">Password or key</th>{TOOLS.map((tool) => <th scope="col" key={tool.id}>{tool.label}</th>)}</tr></thead>
-              <tbody>
-                {shown.map((rule) => <Row key={`${rule.kind} ${rule.name}`} {...{ rule, locked }} chosen={rule === picked} choose={() => setChosen(rule.name)} />)}
-              </tbody>
-            </table>
-            {!shown.length && <p className="mut none">{text ? "Nothing here matches that." : "Save a password or key first. Its rules appear here."}</p>}
+        <div className={cn("grid grid-cols-[minmax(0,1fr)] items-start gap-6", picked && "xl:grid-cols-[minmax(0,1fr)_20rem]")}>
+          <div className="overflow-hidden rounded-2xl border bg-card">
+            <Table className="min-w-150">
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" className="pl-4">Password or key</TableHead>
+                  {TOOLS.map((tool) => <TableHead scope="col" key={tool.id} className="w-[11%] px-1 text-center text-xs leading-tight whitespace-normal">{tool.label}</TableHead>)}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shown.map((rule) => <Tools key={`${rule.kind} ${rule.name}`} {...{ rule, locked }} chosen={rule === picked} choose={() => setChosen(rule.name)} />)}
+              </TableBody>
+            </Table>
+            {!shown.length && <Empty><EmptyDescription>{text ? "Nothing here matches that." : "Save a password or key first. Its rules appear here."}</EmptyDescription></Empty>}
           </div>
           {picked && <Details key={picked.name} rule={picked} policy={policy} close={() => setChosen(null)} />}
         </div>
@@ -82,8 +99,11 @@ function Permissions({ policy }: { policy: Policy }) {
   );
 }
 
-const Box = ({ look }: { look: string }) => <span className={`slot ${look}`}><i><Icon name="tick" /></i></span>;
-const Sample = ({ look, text }: { look: string; text: string }) => <span className="key"><Box look={look} />{text}</span>;
+/** A tick that comes from a rule is only outlined, so it differs from one the user set. */
+const tint = (cell: Cell) => cn("size-5", (cell === "rule" || cell === "shared") && "border-primary data-checked:bg-secondary data-checked:text-primary dark:data-checked:bg-secondary");
+const Sample = ({ cell, text }: { cell: Cell; text: string }) => (
+  <span className="inline-flex items-center gap-2"><Checkbox aria-hidden="true" tabIndex={-1} readOnly checked={open(cell)} className={cn(tint(cell), "pointer-events-none")} />{text}</span>
+);
 
 function about(rule: Rule): string {
   const parts = [];
@@ -94,7 +114,7 @@ function about(rule: Rule): string {
   return parts.join(", ");
 }
 
-function Row({ rule, locked, chosen, choose }: { rule: Rule; locked: boolean; chosen: boolean; choose: () => void }) {
+function Tools({ rule, locked, chosen, choose }: { rule: Rule; locked: boolean; chosen: boolean; choose: () => void }) {
   const { permit, attempt, say } = useVault();
   const flip = (tool: (typeof TOOLS)[number]) => {
     const now = rule.tools[tool.id];
@@ -108,18 +128,22 @@ function Row({ rule, locked, chosen, choose }: { rule: Rule; locked: boolean; ch
     }));
   };
   return (
-    <tr className={chosen ? "sel" : undefined}>
-      <th scope="row"><button type="button" className="row" onClick={choose}>{title(rule)}<span className="sub">{about(rule)}</span></button></th>
+    <TableRow data-state={chosen ? "selected" : undefined}>
+      <TableHead scope="row" className="h-auto py-1.5 pl-4 whitespace-normal">
+        <button type="button" className="w-full rounded-md py-1 text-left wrap-anywhere outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={choose}>
+          {title(rule)}<span className="block text-xs font-normal text-muted-foreground">{about(rule)}</span>
+        </button>
+      </TableHead>
       {TOOLS.map((tool) => {
         const cell = rule.tools[tool.id];
         const label = `${title(rule)}: ${tool.label}, ${open(cell) ? "allowed" : "blocked"}`;
         return (
-          <td key={tool.id}>
-            <button type="button" className={`slot ${cell}`} aria-pressed={open(cell)} aria-label={label} title={label} disabled={locked} onClick={() => flip(tool)}><i><Icon name="tick" /></i></button>
-          </td>
+          <TableCell key={tool.id} className="p-0! text-center">
+            <Checkbox className={cn("mx-auto", tint(cell))} checked={open(cell)} aria-label={label} title={label} disabled={locked} onCheckedChange={() => flip(tool)} />
+          </TableCell>
         );
       })}
-    </tr>
+    </TableRow>
   );
 }
 
@@ -144,44 +168,52 @@ function Details({ rule, policy, close }: { rule: Rule; policy: Policy; close: (
   });
 
   return (
-    <aside className="side" aria-label={name}>
-      <div className="top">
-        <h2>{name}{rule.project && <span className="sub">{about({ ...rule, mode: "", asks: false })}</span>}</h2>
-        <button type="button" className="ib" onClick={close} aria-label="Close details" title="Close"><Icon name="close" /></button>
-      </div>
-      <label className="lab">
-        Rule for this one
-        <select className="in" value={rule.mode} disabled={locked} onChange={(event) => setMode(event.target.value as Mode | "")}>
-          <option value="">Same as everywhere</option>
-          {MODES.filter((mode) => mode.id !== "standard").map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
-        </select>
-      </label>
-      <label className="tick">
-        <input
-          type="checkbox" checked={rule.asks} disabled={locked || (rule.asks && !rule.ask)}
-          onChange={() => attempt(() => permit("ask-each-time", rule.name, !rule.ask, {
-            ask: `Stop asking about ${name}?`, done: rule.ask ? `Agents no longer ask before using ${name}` : `Agents will ask before using ${name}`,
-          }))}
-        />
-        <span>Ask me in the chat each time
-          <span className="sub">
-            {rule.asks && !rule.ask ? `Set by the rule for the name “${name}”, which covers every project.`
-              : asks ? "The agent waits for your yes before it uses this."
-              : `Has no effect while the rule is “${modeName(rule.effective_mode)}”.`}
-          </span>
-        </span>
-      </label>
-      <div className="stack">
-        <strong>Sites it may be sent to</strong>
-        <div className="pair"><span>{rule.kind === "site" ? <span className="mono">{rule.name}</span> : "The service’s own addresses"}</span><span className="mut small">Always</span></div>
-        {rule.hosts.map((host) => (
-          <div className="pair mid" key={host}>
-            <span className="mono">{host}</span>
-            <button type="button" className="btn sm" disabled={locked} aria-label={`Remove ${host}`} onClick={() => attempt(() => permit("remove-host", rule.name, host, { ask: "", done: `${name} can no longer be sent to ${host}` }))}>Remove</button>
+    <aside aria-label={name}>
+      <Card>
+        <CardHeader>
+          <CardTitle className="wrap-anywhere"><h2>{name}</h2></CardTitle>
+          {rule.project && <CardDescription>{about({ ...rule, mode: "", asks: false })}</CardDescription>}
+          <CardAction className="-mt-1.5"><IconButton label="Close details" tip="Close" onClick={close}><X /></IconButton></CardAction>
+        </CardHeader>
+        <CardContent className="grid gap-5">
+          <Field>
+            <FieldLabel htmlFor="rule">Rule for this one</FieldLabel>
+            <NativeSelect id="rule" className="w-full" value={rule.mode} disabled={locked} onChange={(event) => setMode(event.target.value as Mode | "")}>
+              <NativeSelectOption value="">Same as everywhere</NativeSelectOption>
+              {MODES.filter((mode) => mode.id !== "standard").map((mode) => <NativeSelectOption key={mode.id} value={mode.id}>{mode.label}</NativeSelectOption>)}
+            </NativeSelect>
+          </Field>
+          <Field orientation="horizontal">
+            <FieldContent>
+              <FieldLabel htmlFor="asks">Ask me in the chat each time</FieldLabel>
+              <FieldDescription>
+                {rule.asks && !rule.ask ? `Set by the rule for the name “${name}”, which covers every project.`
+                  : asks ? "The agent waits for your yes before it uses this."
+                  : `Has no effect while the rule is “${modeName(rule.effective_mode)}”.`}
+              </FieldDescription>
+            </FieldContent>
+            <Switch
+              id="asks" checked={rule.asks} disabled={locked || (rule.asks && !rule.ask)}
+              onCheckedChange={() => attempt(() => permit("ask-each-time", rule.name, !rule.ask, {
+                ask: `Stop asking about ${name}?`, done: rule.ask ? `Agents no longer ask before using ${name}` : `Agents will ask before using ${name}`,
+              }))}
+            />
+          </Field>
+          <div className="grid gap-2">
+            <strong className="font-medium">Sites it may be sent to</strong>
+            <div className="flex justify-between gap-3">
+              {rule.kind === "site" ? <span className="font-mono text-xs/5 wrap-anywhere">{rule.name}</span> : <span>The service’s own addresses</span>}<span className="text-muted-foreground">Always</span>
+            </div>
+            {rule.hosts.map((host) => (
+              <div className="flex items-center justify-between gap-3" key={host}>
+                <span className="font-mono text-xs wrap-anywhere">{host}</span>
+                <Button variant="ghost" size="sm" disabled={locked} aria-label={`Remove ${host}`} onClick={() => attempt(() => permit("remove-host", rule.name, host, { ask: "", done: `${name} can no longer be sent to ${host}` }))}>Remove</Button>
+              </div>
+            ))}
+            <div><Button variant="outline" size="sm" disabled={locked} onClick={addSite}>Add a site</Button></div>
           </div>
-        ))}
-        <button type="button" className="btn sm" disabled={locked} onClick={addSite}>Add a site</button>
-      </div>
+        </CardContent>
+      </Card>
     </aside>
   );
 }
@@ -197,25 +229,24 @@ function Files({ policy }: { policy: Policy }) {
     run: ({ path }) => permit("allow-path", "", path.trim(), { ask: "Allow this file?", done: `Agents may write to ${path.trim()}` }),
   });
   return (
-    <section>
-      <h2 className="over">Commands and files</h2>
-      <div className="line">
-        <div>
-          <strong>Combined shell commands</strong>
-          <p className="mut">Lets an agent chain commands with pipes and &amp;&amp; while it holds a secret. {policy.shell ? "Allowed now." : "Blocked now."}</p>
-        </div>
-        <button type="button" className="btn" disabled={locked} onClick={() => attempt(() => permit("allow-shell", "", !policy.shell, { ask: "Allow combined shell commands?", done: policy.shell ? "Combined commands are blocked" : "Combined commands are allowed" }))}>{policy.shell ? "Turn off" : "Allow"}</button>
-      </div>
-      {policy.paths.map((path) => (
-        <div className="line" key={path}>
-          <div><span className="mono">{path}</span><p className="mut">Agents may write a key here.</p></div>
-          <button type="button" className="btn" disabled={locked} aria-label={`Remove ${path}`} onClick={() => attempt(() => permit("remove-path", "", path, { ask: "", done: `Agents can no longer write to ${path}` }))}>Remove</button>
-        </div>
-      ))}
-      <div className="line">
-        <p className="mut">Agents can only write keys into places listed here, or into their own settings.</p>
-        <button type="button" className="btn" disabled={locked} onClick={addFile}>Add a file</button>
-      </div>
+    <section className="grid gap-3">
+      <h2>Commands and files</h2>
+      <ItemGroup className="gap-3">
+        <Row title="Combined shell commands" text="Lets an agent chain commands with pipes and && while it holds a secret.">
+          <Switch
+            aria-label="Combined shell commands" checked={policy.shell} disabled={locked}
+            onCheckedChange={() => attempt(() => permit("allow-shell", "", !policy.shell, { ask: "Allow combined shell commands?", done: policy.shell ? "Combined commands are blocked" : "Combined commands are allowed" }))}
+          />
+        </Row>
+        {policy.paths.map((path) => (
+          <Row key={path} mono title={path} text="Agents may write a key here.">
+            <Button variant="outline" disabled={locked} aria-label={`Remove ${path}`} onClick={() => attempt(() => permit("remove-path", "", path, { ask: "", done: `Agents can no longer write to ${path}` }))}>Remove</Button>
+          </Row>
+        ))}
+        <Row title="Files agents may write keys into" text="Agents can only write keys into places listed here, or into their own settings.">
+          <Button variant="outline" disabled={locked} onClick={addFile}>Add a file</Button>
+        </Row>
+      </ItemGroup>
     </section>
   );
 }
