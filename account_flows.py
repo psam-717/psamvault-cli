@@ -108,6 +108,22 @@ def login_account(username: str, password: str) -> dict:
     }
 
 
+def create_account(username: str, email: str, password: str, confirm: str) -> dict:
+    """Make an account and sign in to it."""
+    _require_configured()
+    username, email = username.strip(), email.strip()
+    if not username or "@" not in email:
+        raise AccountFlowError("A username and an email address are required.")
+    _require_password(password, confirm)
+    try:
+        vault_access.new_account(username, email, password)
+    except (NetworkError, PsamVaultError) as exc:
+        details = getattr(exc, "details", None)
+        raise AccountFlowError(" ".join(details) if details else _public_message(exc)) from exc
+    _open_session(username, password)
+    return {"username": username, "has_recovery_codes": False}
+
+
 def recover_account(username: str, recovery_code: str, new_password: str, confirm: str) -> dict:
     """Reset a forgotten login password with one recovery code, then sign in.
 

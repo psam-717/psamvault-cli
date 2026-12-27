@@ -505,7 +505,7 @@ def test_refresh_query_bypasses_a_cached_list_error(client, monkeypatch):
     assert calls["list_entries"] == 2
 
 
-def test_expired_session_tells_the_user_which_command_restores_it(client, monkeypatch):
+def test_expired_session_asks_for_a_sign_in(client, monkeypatch):
     from errors import SessionExpiredError
 
     test_client, _calls, gets, _stored = client
@@ -523,8 +523,7 @@ def test_expired_session_tells_the_user_which_command_restores_it(client, monkey
     body = failed.get_json()
     assert body["entries"] is None
     assert body["entries_recovery"] == "session"
-    assert "pv list" in body["entries_error"]
-    assert "pv login" in body["entries_error"]
+    assert "Sign in again" in body["entries_error"]
 
     monkeypatch.setattr(api_client, "export_vault", lambda access_token, refresh_token: [])
     restored = test_client.get("/api/bootstrap?refresh=1")

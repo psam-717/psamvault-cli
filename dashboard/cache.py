@@ -10,13 +10,18 @@ Plaintext passwords are never stored here.
 
 from __future__ import annotations
 
+import functools
 import secrets
 import threading
 import time
 
+import typer
+from flask import current_app
+
 import api_client
 import keychain
 import session as session_store
+from errors import SessionExpiredError
 
 # Short enough that a change made from the CLI shows up on refresh, long
 # enough that a tab click does not pay for another round trip.
@@ -58,6 +63,10 @@ class ProcessCache:
         # Notes text is not a field on a GET. A later save may replace notes
         # only after this process has revealed them.
         self.revealed_notes: set[tuple[str, str]] = set()
+        # Until when agents may be given more access without the login password again.
+        self.confirmed_until = 0.0
+        # The last change that took access away, for the Undo button.
+        self.undo = None
 
     def set_tokens(self, access_token: str, refresh_token: str) -> None:
         if self.auth is None:
@@ -159,14 +168,9 @@ def ensure_auth() -> dict | None:
         return CACHE.auth
 
 
-# Shown when the access token is dead but a CLI command can refresh the
-# keychain copy. `pv list` runs that refresh. A missing login is a different
-# screen: the dashboard tells the user to run `pv login`.
+# Shown when the login is over and the keychain has no newer one. The page then asks for a sign-in.
 SESSION_RECOVERY = "session"
-SESSION_GUIDE = (
-    "Your session has expired. Run pv list in the terminal to restore it, then click Retry. "
-    "If you are logged out, run pv login instead."
-)
+SESSION_GUIDE = "Your login has ended. Sign in again to go on."
 
 
 def drop_auth() -> None:
@@ -176,8 +180,67 @@ def drop_auth() -> None:
         CACHE.auth_loaded = False
 
 
+def fresh_auth() -> dict:
+    """The session as the keychain has it now, with a token that lasts for the next few minutes.
+
+    For a task with several steps. Another psamvault may have renewed the login, or replaced the
+    vault key, since this process read it.
+    """
+    try:
+        loaded = api_client.ensure_session()
+    except (SystemExit, typer.Exit) as exc:
+        raise SessionExpiredError("Your login has ended", hint="Sign in again") from exc
+    with _lock:
+        CACHE.auth = loaded
+        CACHE.auth_loaded = True
+    return loaded
+
+
+def forget_lists() -> None:
+    """Fetch the lists again at the next look."""
+    with _lock:
+        CACHE.entries_at = CACHE.api_keys_at = 0.0
+
+
+def _newer_login(used: str | None) -> bool:
+    """Whether the keychain has another login than the one that just failed. Then use that one."""
+    drop_auth()
+    auth = ensure_auth()
+    if auth is None or auth["refresh_token"] == used:
+        return False
+    forget_lists()
+    return True
+
+
+def _login_failed(response) -> bool:
+    if not response.is_json:
+        return False
+    body = response.get_json(silent=True)
+    keys = ("recovery", "entries_recovery", "api_keys_recovery")
+    return isinstance(body, dict) and any(body.get(key) == SESSION_RECOVERY for key in keys)
+
+
+def retry_with_newer_login(view):
+    """Run the request once more when another psamvault renewed the login or replaced the key.
+
+    This process keeps the login in memory, so it can hold one that is over while the keychain has a
+    good one. A refused login changed nothing on the server, so asking again is safe, and the second
+    run encrypts with the key it read again.
+    """
+
+    @functools.wraps(view)
+    def run(*args, **kwargs):
+        used = (CACHE.auth or {}).get("refresh_token")
+        response = current_app.make_response(view(*args, **kwargs))
+        if used is None or not _login_failed(response) or not _newer_login(used):
+            return response
+        return view(*args, **kwargs)
+
+    return run
+
+
 def _is_session_failure(exc: BaseException) -> bool:
-    if isinstance(exc, SystemExit) or type(exc).__name__ == "SessionExpiredError":
+    if isinstance(exc, (SystemExit, typer.Exit)) or type(exc).__name__ == "SessionExpiredError":
         return True
     text = f"{getattr(exc, 'message', '')} {getattr(exc, 'hint', '')} {exc}".lower()
     return "session" in text and ("expir" in text or "invalid" in text)

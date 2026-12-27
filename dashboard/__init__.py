@@ -77,10 +77,17 @@ def create_app(port: int = 8500) -> Flask:
         return jsonify({"error": exc.message}), 503
 
     from dashboard.api import _ALLOWED_ORIGINS, bp
-    from dashboard.cache import BROWSER_COOKIE, exchange_launch_token, open_browser_gate
+    from dashboard import account, notes, permissions  # noqa: F401  (they add routes to bp)
+    from dashboard.cache import (
+        BROWSER_COOKIE, exchange_launch_token, open_browser_gate, retry_with_newer_login,
+    )
 
     open_browser_gate()
     app.register_blueprint(bp)
+    for endpoint, view in app.view_functions.items():
+        # Signing in has no login yet that could be out of date.
+        if endpoint.startswith(f"{bp.name}.") and not endpoint.startswith(f"{bp.name}.auth_"):
+            app.view_functions[endpoint] = retry_with_newer_login(view)
 
     @app.post("/session")
     def exchange_launch_session():
@@ -116,6 +123,18 @@ def create_app(port: int = 8500) -> Flask:
         if host not in allowed_hosts:
             return "", 403
         return None
+
+    @app.after_request
+    def _limit_the_page(response):
+        """Nothing from elsewhere runs here, and no other page can put this one in a frame."""
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "
+            "object-src 'none'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
 
     @app.get("/")
     @app.get("/dashboard")

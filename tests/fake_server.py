@@ -152,6 +152,10 @@ class FakeServer:
             ),
         }
 
+    def _end_sessions(self, user) -> None:
+        user["tokens"] = set()
+        self._refresh = {k: v for k, v in self._refresh.items() if v[0] is not user}
+
     def _confirm(self, user, body) -> None:
         if user["version"] == 2 and body.get("auth_key") != user["secret"]:
             raise _Refused(403, "That login password is not correct")
@@ -171,8 +175,9 @@ class FakeServer:
             user["codes"] = [code for code in user["codes"] if code["version"] == 2]
         user.update(
             version=2, secret=body["new_auth_key"], encrypted_vek=body["new_encrypted_vek"],
-            vek_iv=body["new_vek_iv"], tokens=set(),
+            vek_iv=body["new_vek_iv"],
         )
+        self._end_sessions(user)
 
     def _route(self, method, path, body, token) -> dict | list:
         user = self.users.get(body.get("username", ""))
@@ -244,11 +249,16 @@ class FakeServer:
                 raise _Refused(401, "Invalid username or password")
             user.update(
                 version=2, secret=body["auth_key"], encrypted_vek=body["encrypted_vek"],
-                vek_iv=body["vek_iv"], tokens=set(), codes=[],
+                vek_iv=body["vek_iv"], codes=[],
             )
+            self._end_sessions(user)
             return self._session(user)
         if path == "/auth/rotate-key":
             return self._rotate_key(user, body)
+        if path == "/auth/change-password":
+            self._confirm(user, body)
+            self._new_login(user, body)
+            return self._session(user)
         if path == "/auth/recovery/remaining":
             return {"detail": "", "remaining_codes": sum(not code["used"] for code in user["codes"])}
         if path == "/auth/recovery/generate":
@@ -333,8 +343,9 @@ class FakeServer:
         }
         user["slots"].append(slot)
         user.update(
-            encrypted_vek=body["new_encrypted_vek"], vek_iv=body["new_vek_iv"], tokens=set()
+            encrypted_vek=body["new_encrypted_vek"], vek_iv=body["new_vek_iv"]
         )
+        self._end_sessions(user)
         return self._session(user) | {"slot_id": slot["slot_id"], "revoked_slots": retired}
 
     def _entries(self, user, method, path, body) -> dict | list:

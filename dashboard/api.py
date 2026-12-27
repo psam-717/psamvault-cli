@@ -17,7 +17,7 @@ from flask import Blueprint, jsonify, request
 
 import account_flows
 import api_client
-from api_key_names import parse_api_key_name
+from api_key_names import entry_name_error, parse_api_key_name
 from dashboard.cache import (
     BROWSER_COOKIE,
     CACHE,
@@ -312,6 +312,19 @@ def logout():
 def auth_login():
     data = _body()
     return _account_status(lambda: account_flows.login_account(_text(data, "username"), _text(data, "password")))
+
+
+@bp.post("/auth/signup")
+def auth_signup():
+    data = _body()
+    return _account_status(
+        lambda: account_flows.create_account(
+            _text(data, "username"),
+            _text(data, "email"),
+            _text(data, "password"),
+            _text(data, "confirm"),
+        )
+    )
 
 
 @bp.post("/auth/recover")
@@ -653,7 +666,7 @@ def api_key_add():
     service = (body.get("service") or "").strip()
     api_key = body.get("api_key") or ""
     notes = body.get("notes") or ""
-    error = _validate_site_name(name) or (None if api_key else "API key is required")
+    error = entry_name_error(name) or (None if api_key else "API key is required")
     if error:
         return _error(error, 400)
     token, refresh = _tokens(auth)

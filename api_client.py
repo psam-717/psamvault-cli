@@ -1043,6 +1043,38 @@ def rotate_vault_key(access_token: str, refresh_token: str, body: dict) -> dict:
     return result
 
 
+def change_password(
+    access_token: str,
+    refresh_token: str,
+    *,
+    auth_key: str,
+    new_auth_key: str,
+    new_encrypted_vek: str,
+    new_vek_iv: str,
+) -> dict:
+    """POST /auth/change-password: a new login for the same vault key. Answers like a login."""
+    def _call(token: str) -> dict:
+        response = _post(
+            f"{_base_url()}/auth/change-password",
+            headers=_auth_headers(token),
+            json={
+                "auth_key": auth_key,
+                "new_auth_key": new_auth_key,
+                "new_encrypted_vek": new_encrypted_vek,
+                "new_vek_iv": new_vek_iv,
+            },
+        )
+        if response.status_code == 401:
+            return None
+        _handle_error(response)
+        return response.json()
+
+    result = _call(access_token)
+    if result is None:
+        return _refresh_and_retry(refresh_token, _call)
+    return result
+
+
 def revoke_key_envelope(
     access_token: str, refresh_token: str, slot_id: str, auth_key: str | None = None
 ) -> dict:
