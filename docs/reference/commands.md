@@ -311,9 +311,18 @@ psamvault open github.com --no-submit     # fill fields but don't click submit
 psamvault open github.com --headless      # run browser without a visible window
 ```
 
-Opens a Chromium browser, navigates to the stored login URL, and types your saved username and password directly into the login form. The browser stays open so you can handle 2FA or CAPTCHAs manually.
+Opens a Chromium window, goes to the entry's login URL, types your saved username and password, sends the form and says how it went. The window stays open until you close it. It is a separate browser from your own, with its own sign-ins.
 
-If no login URL is stored for the site, psamvault automatically scans the page for a sign-in link, navigates to it, and saves the discovered URL for future runs. If no link can be found, a warning is shown with a tip to set it manually via `psamvault update <site> --login-url <url>`. You can also store the URL upfront when adding or updating an entry with `--login-url`.
+If the entry has no login URL, psamvault opens the site itself and looks for the sign-in form or a link to it. It handles sign-ins in two steps, forms that open on the same page, in a new tab or in a frame, and pages that take a few seconds to appear. If it finds no form, save the address of the sign-in page with `psamvault update <site> --login-url <url>`.
+
+- **Where it types.** Only on the entry's own site, its subdomains, and the site of the login URL you saved with it. If a link leads to a sign-in page on another site, nothing is typed there, and psamvault tells you which address to save if that page is right. A few companies whose sign-in page is on another of their own domains are known, such as YouTube and Google. Nothing is typed on a page without encryption, unless you saved an `http://` address for it.
+- **A code or a CAPTCHA.** psamvault says so and leaves it to you. It never tries to solve a CAPTCHA. Finish in the window, and the session is kept for next time.
+- **A refused password.** psamvault says that the site did not accept it, with the site's own words if there are any. The exit code is 1.
+- **Next time.** After a sign-in, the site's cookies are kept in `~/.psamvault/browser_sessions/`, readable only by you, and the next `open` starts signed in. Delete the file of a site to forget it.
+
+Some sites, Google among them, can refuse a sign-in from a browser that a program controls. Sign in to those in your own browser.
+
+With `--headless` there is no window, so the command ends after the sign-in.
 
 > **One-time setup:** After `pipx install psamvault`, `playwright` is not on `PATH` (`playwright install chromium` exits `command not found`). Run the binary inside the pipx environment — it is the Playwright the CLI imports:
 >

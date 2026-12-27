@@ -414,7 +414,9 @@ def open_site(site_name: str):
         if result.get("install"):
             return {"ok": False, "hint": result["hint"], "install": result["install"]}
         if result.get("captcha_detected"):
-            return {"ok": True, "hint": "The site asks for a CAPTCHA. Solve it in the browser window."}
+            return {"ok": True, "hint": result.get("hint") or "The site asks for a CAPTCHA. Solve it in the browser window."}
+        if result.get("code_needed"):
+            return {"ok": True, "hint": result["hint"]}
         raise AccountFlowError(
             str(result.get("hint") or result.get("error") or "The browser window did not open.")
         )

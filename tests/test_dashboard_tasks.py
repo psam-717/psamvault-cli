@@ -520,6 +520,14 @@ def test_open_a_site_reports_what_the_browser_said(page, monkeypatch, tmp_path):
     assert time.monotonic() - began < 20
 
 
+def test_open_a_site_that_asks_for_a_code_is_not_an_error(page, monkeypatch, tmp_path):
+    answer = {"success": False, "code_needed": True, "hint": "Enter the code in the browser window."}
+    (tmp_path / "main.py").write_text(f"import json\nprint(json.dumps({answer!r}, indent=2))\n")
+    (tmp_path / "dashboard").mkdir()
+    monkeypatch.setattr(account, "__file__", str(tmp_path / "dashboard" / "account.py"))
+    assert page.post("/entries/github.com/open") == {"ok": True, "hint": answer["hint"]}
+
+
 @pytest.mark.parametrize("indent", [None, 2])
 def test_open_a_site_without_the_browser_says_how_to_get_it(page, monkeypatch, tmp_path, indent):
     script = tmp_path / "main.py"
