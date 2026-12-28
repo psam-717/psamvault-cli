@@ -148,7 +148,9 @@ Because the sensitive material lives in the keychain rather than in `~/.psamvaul
 
 ## After an upgrade
 
-After every `pipx upgrade psamvault`, the changelog for any new versions is shown automatically on the next command you run — you never need to remember to check.
+When you have used browser sign-in before (`~/.psamvault/browser_sessions/` exists), `psamvault upgrade` checks that a browser still starts after the upgrade. If none does, it downloads Playwright's Chromium. A failed download never fails the upgrade: it prints `psamvault browser install` to run later. Pass `psamvault upgrade --no-browser` to skip this check and download.
+
+After every `pipx upgrade psamvault`, the changelog for any new versions is shown automatically on the next command you run - you never need to remember to check.
 
 ```bash
 psamvault changelog              # latest version only
