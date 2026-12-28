@@ -57,7 +57,7 @@ def _missing_tool(cmd, **kwargs):
 
 
 @pytest.fixture
-def wired(monkeypatch):
+def wired(monkeypatch, tmp_path):
     """One version behind PyPI, running from the pipx venv, every side effect captured."""
     monkeypatch.setattr(uc, "get_installed_version", lambda: "0.5.6")
     monkeypatch.setattr(uc, "fetch_latest_version", lambda: "0.5.7")
@@ -66,6 +66,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(uc, "running_from_venv", lambda venv, executable=None: True)
     monkeypatch.setattr("typer.confirm", lambda msg: True)
     monkeypatch.setattr(uc, "_wait", lambda seconds: None)
+    monkeypatch.setattr(uc, "_browser_sessions_dir", lambda: tmp_path / "browser_sessions")
     seen = []
     monkeypatch.setattr(uc, "set_last_seen_version", seen.append)
     return seen
@@ -286,3 +287,96 @@ def test_upgrade_pypi_noops_when_already_current(wired, monkeypatch, capsys):
 
     assert calls == []
     assert "already up to date" in capsys.readouterr().out
+
+
+# ── Browser dependency after upgrade ────────────────────────────────────────
+
+
+def test_upgrade_skips_browser_when_login_was_never_used(wired, monkeypatch, capsys):
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: pytest.fail("no browser check without sessions"))
+    monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: pytest.fail("no download without sessions"))
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    uc._upgrade_pypi()
+
+    assert calls == [["pipx", "upgrade", "psamvault"]]
+
+
+def test_upgrade_skips_browser_with_no_browser_flag(wired, monkeypatch, tmp_path, capsys):
+    (tmp_path / "browser_sessions").mkdir()
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: pytest.fail("--no-browser must skip the check"))
+    monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: pytest.fail("--no-browser must skip download"))
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    uc._upgrade_pypi(no_browser=True)
+
+    assert calls == [["pipx", "upgrade", "psamvault"]]
+
+
+def test_upgrade_skips_download_when_a_browser_starts(wired, monkeypatch, tmp_path, capsys):
+    (tmp_path / "browser_sessions").mkdir()
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: (True, "chrome"))
+    monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: pytest.fail("browser already works"))
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    uc._upgrade_pypi()
+
+    assert calls == [["pipx", "upgrade", "psamvault"]]
+
+
+def test_upgrade_downloads_chromium_when_no_browser_starts(wired, monkeypatch, tmp_path, capsys):
+    (tmp_path / "browser_sessions").mkdir()
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: (False, "none"))
+    installs = []
+    monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: installs.append(True) or (0, ""))
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    uc._upgrade_pypi()
+
+    assert calls == [["pipx", "upgrade", "psamvault"]]
+    assert installs == [True]
+    assert "Browser installed" in capsys.readouterr().out
+
+
+def test_failed_browser_download_does_not_fail_the_upgrade(wired, monkeypatch, tmp_path, capsys):
+    (tmp_path / "browser_sessions").mkdir()
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: (False, "none"))
+    monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: (1, "network is down"))
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    uc._upgrade_pypi()  # must not raise
+
+    assert calls == [["pipx", "upgrade", "psamvault"]]
+    out = capsys.readouterr()
+    assert "psamvault browser install" in out.err
+    assert "network is down" in out.err
+    assert "upgraded to v0.5.7" in out.out
+
+
+def test_install_browser_for_upgrade_keeps_other_browsers(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen.update(cmd=cmd, **kwargs)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(uc.subprocess, "run", fake_run)
+    code, _output = uc._install_browser_for_upgrade()
+    assert code == 0
+    assert list(seen["cmd"]) == [uc.sys.executable, "-m", "playwright", "install", "chromium"]
+    assert seen["env"]["PLAYWRIGHT_SKIP_BROWSER_GC"] == "1"
+
+
+def test_upgrade_command_accepts_no_browser_flag(monkeypatch):
+    from typer.testing import CliRunner
+
+    seen = []
+    monkeypatch.setattr(uc, "_run_update", lambda **kwargs: seen.append(kwargs))
+    result = CliRunner().invoke(uc.app, ["--no-browser"])
+    assert result.exit_code == 0
+    assert seen == [{"no_browser": True}]
