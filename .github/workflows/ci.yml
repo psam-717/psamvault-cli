@@ -50,8 +50,14 @@ jobs:
         timeout-minutes: 2
         run: python -c "import typer; import main; print('import ok')"
 
+      - name: Install the browser for the sign-in tests
+        timeout-minutes: 5
+        run: python -m playwright install --with-deps --only-shell chromium
+
       - name: Run tests
         timeout-minutes: 12
+        env:
+          PSAMVAULT_BROWSER_TESTS: "1"
         run: |
           # -u keeps partial output when a run is killed (a killed buffered run reports nothing at all).
           # The thread timeout method reports a stack blocked in a syscall; the default signal method
@@ -97,6 +103,24 @@ jobs:
 
       - name: Encoding and policy tests
         run: python -m pytest tests/test_output_encoding.py tests/test_policy_mode.py -v --timeout=120 --timeout-method=thread
+
+      - name: Dashboard tests, and no backup file on the real Desktop (issue 143)
+        shell: pwsh
+        run: |
+          $desktop = "$HOME\Desktop"
+          New-Item -ItemType Directory -Force $desktop | Out-Null
+          python -m pytest tests/test_dashboard.py tests/test_dashboard_tasks.py tests/test_browser.py -q --timeout=120 --timeout-method=thread
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Get-ChildItem $desktop -Filter "psamvault-*.json") { Write-Error "A test wrote to the real Desktop"; exit 1 }
+
+      - name: Sign in to the test websites, in visible browser windows
+        timeout-minutes: 8
+        env:
+          PSAMVAULT_BROWSER_TESTS: "1"
+          PSAMVAULT_TEST_VISIBLE: "1"
+        run: |
+          python -m playwright install chromium
+          python -m pytest tests/test_login_flow.py -v --timeout=300 --timeout-method=thread
 
   docs:
     name: Docs describe real commands

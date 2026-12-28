@@ -126,6 +126,8 @@ Export `DBUS_SESSION_BUS_ADDRESS` in every shell that runs psamvault; without it
 
 A virtualenv or a plain `pip install` uses that environment's Python instead: `python -m playwright install chromium`.
 
+An update of psamvault can bring a newer Playwright, which needs its own browser. `psamvault open` then prints the command to run, and **Open and sign in** on the dashboard shows it. Run it, and try again.
+
 On a bare Linux server the browser also needs system libraries:
 
 ```bash

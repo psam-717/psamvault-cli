@@ -161,6 +161,25 @@ def confirm_password(session: dict, password: str) -> tuple[bytes, str | None]:
     return bytes(crypto.decrypt_vek(key, session["encrypted_vek"], session["vek_iv"])), None
 
 
+def change_password(session: dict, vek: bytes, auth_key: str, password: str) -> SignIn:
+    """Replace the login password while signed in. The vault key and the entries stay the same.
+
+    ``vek`` and ``auth_key`` come from :func:`confirm_password`. The server ends every session, so
+    save the one this returns.
+    """
+    keys = crypto_v2.login_keys(password, session["kdf_salt"])
+    wrapped, iv = crypto_v2.wrap_vek(keys.wrap, vek)
+    result = api_client.change_password(
+        session["access_token"],
+        session["refresh_token"],
+        auth_key=auth_key,
+        new_auth_key=keys.auth,
+        new_encrypted_vek=wrapped,
+        new_vek_iv=iv,
+    )
+    return SignIn(result, vek, keys.auth)
+
+
 # ── Getting back in without the password ──────────────────────────────────────
 
 

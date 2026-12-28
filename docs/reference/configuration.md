@@ -24,11 +24,13 @@ All sensitive values (pepper, tokens, VEK) live in the OS keychain. While `pv da
 
 Both `.json` and `.env` files are restricted to owner read/write only (`chmod 600`).
 
-Three more files appear in the same directory as psamvault runs:
+Five more appear in the same directory as psamvault runs:
 
 | File | Purpose |
 |---|---|
 | `~/.psamvault/flask_secret_key` | Unused. Older dashboards wrote a Flask secret here so a cookie session survived a restart. The current cookie is an HttpOnly session id that lives only in the dashboard process. It is not this file, and it does not hold the VEK |
+| `~/.psamvault/dashboard.json` | The theme chosen in the dashboard |
+| `~/.psamvault/agents/` | Written by psamvault-mcp: one small file for each agent session, with the agent's name, versions and last check-in. The dashboard lists them. No secrets, and removed after 30 days |
 | `~/.psamvault/v2_accounts.json` | Hashes of the accounts this machine has used with the new encryption, so a server cannot ask it for the old login again. No secrets and no names |
 | `~/.psamvault/last_seen_version` | The version whose changelog notice has already been shown, so the notice is not repeated on every command |
 | `~/.psamvault/backups/backup-<UTC stamp>/` | Pre-update snapshots of `session.json` and `last_seen_version`, taken by the source-track upgrade. At most the 5 most recent are kept |

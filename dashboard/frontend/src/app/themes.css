@@ -1,0 +1,154 @@
+/* The four colour sets. "Dark" and "light" each remember their own.
+   Every text colour has a contrast of at least 4.5 on the backgrounds it is used on. */
+.pA.dark {
+  --bg: #121314;
+  --pane: #1b1c1e;
+  --ink: #ededee;
+  --mut: #a3a5a9;
+  --line: #2e3033;
+  --rail: #0c0d0e;
+  --railink: #a9abaf;
+  --railon: #232528;
+  --railhi: #ffffff;
+  --acc: #7da2ff;
+  --on: #0b1634;
+  --tint: #222a3d;
+  --good: #6fd0a0;
+  --warn: #ecbc6c;
+  --warnbg: #332813;
+  --bad: #f59a90;
+  --badbg: #3a1d1b;
+}
+.pA.light {
+  --bg: #ffffff;
+  --pane: #ffffff;
+  --ink: #18191b;
+  --mut: #5c5f65;
+  --line: #dfe0e3;
+  --rail: #f3f3f5;
+  --railink: #4b4e54;
+  --railon: #e3e4e8;
+  --railhi: #18191b;
+  --acc: #2450c8;
+  --on: #ffffff;
+  --tint: #e9eefb;
+  --good: #1b6e47;
+  --warn: #855000;
+  --warnbg: #fbf0dc;
+  --bad: #ad2a1e;
+  --badbg: #fbe9e6;
+}
+.pB.dark {
+  --bg: #0f1626;
+  --pane: #172036;
+  --ink: #e9edf6;
+  --mut: #9fabc4;
+  --line: #2a3551;
+  --rail: #0a101d;
+  --railink: #a4b0c9;
+  --railon: #1d2945;
+  --railhi: #ffffff;
+  --acc: #eec25e;
+  --on: #2a1f04;
+  --tint: #27304a;
+  --good: #6fd0a0;
+  --warn: #ecbc6c;
+  --warnbg: #332813;
+  --bad: #f59a90;
+  --badbg: #3a1d1b;
+}
+.pB.light {
+  --bg: #f7f9fc;
+  --pane: #ffffff;
+  --ink: #141d33;
+  --mut: #55607a;
+  --line: #d8dfeb;
+  --rail: #16213c;
+  --railink: #b9c4dc;
+  --railon: #28365a;
+  --railhi: #ffffff;
+  --acc: #22386f;
+  --on: #ffffff;
+  --tint: #e6ecf8;
+  --good: #1b6e47;
+  --warn: #855000;
+  --warnbg: #fbf0dc;
+  --bad: #ad2a1e;
+  --badbg: #fbe9e6;
+}
+.pC.dark {
+  --bg: #19141b;
+  --pane: #231c26;
+  --ink: #f1eaf0;
+  --mut: #b3a4b2;
+  --line: #3a303e;
+  --rail: #130f15;
+  --railink: #b8a9b7;
+  --railon: #31273a;
+  --railhi: #ffffff;
+  --acc: #ff9d8a;
+  --on: #3b110a;
+  --tint: #3a2730;
+  --good: #6fd0a0;
+  --warn: #ecbc6c;
+  --warnbg: #332813;
+  --bad: #f59a90;
+  --badbg: #3a1d1b;
+}
+.pC.light {
+  --bg: #fcf9fb;
+  --pane: #ffffff;
+  --ink: #281a2a;
+  --mut: #6d5b6d;
+  --line: #e6dbe5;
+  --rail: #f3eaf1;
+  --railink: #5d4a5e;
+  --railon: #e5d5e2;
+  --railhi: #281a2a;
+  --acc: #a53a4c;
+  --on: #ffffff;
+  --tint: #f9e8ea;
+  --good: #1b6e47;
+  --warn: #855000;
+  --warnbg: #fbf0dc;
+  --bad: #ad2a1e;
+  --badbg: #fbe9e6;
+}
+.pD.dark {
+  --bg: #0a0a0a;
+  --pane: #141414;
+  --ink: #f5f5f5;
+  --mut: #a1a1a1;
+  --line: #2b2b2b;
+  --rail: #0a0a0a;
+  --railink: #a1a1a1;
+  --railon: #1f1f1f;
+  --railhi: #ffffff;
+  --acc: #f5f5f5;
+  --on: #0a0a0a;
+  --tint: #212121;
+  --good: #6fd0a0;
+  --warn: #ecbc6c;
+  --warnbg: #332813;
+  --bad: #f59a90;
+  --badbg: #3a1d1b;
+}
+.pD.light {
+  --bg: #ffffff;
+  --pane: #ffffff;
+  --ink: #0a0a0a;
+  --mut: #5e5e5e;
+  --line: #e0e0e0;
+  --rail: #fafafa;
+  --railink: #555555;
+  --railon: #ebebeb;
+  --railhi: #0a0a0a;
+  --acc: #111111;
+  --on: #ffffff;
+  --tint: #f1f1f1;
+  --good: #1b6e47;
+  --warn: #855000;
+  --warnbg: #fbf0dc;
+  --bad: #ad2a1e;
+  --badbg: #fbe9e6;
+}

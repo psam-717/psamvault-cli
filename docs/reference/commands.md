@@ -311,9 +311,18 @@ psamvault open github.com --no-submit     # fill fields but don't click submit
 psamvault open github.com --headless      # run browser without a visible window
 ```
 
-Opens a Chromium browser, navigates to the stored login URL, and types your saved username and password directly into the login form. The browser stays open so you can handle 2FA or CAPTCHAs manually.
+Opens a Chromium window, goes to the entry's login URL, types your saved username and password, sends the form and says how it went. The window stays open until you close it. It is a separate browser from your own, with its own sign-ins.
 
-If no login URL is stored for the site, psamvault automatically scans the page for a sign-in link, navigates to it, and saves the discovered URL for future runs. If no link can be found, a warning is shown with a tip to set it manually via `psamvault update <site> --login-url <url>`. You can also store the URL upfront when adding or updating an entry with `--login-url`.
+If the entry has no login URL, psamvault opens the site itself and looks for the sign-in form or a link to it. It handles sign-ins in two steps, forms that open on the same page, in a new tab or in a frame, and pages that take a few seconds to appear. If it finds no form, save the address of the sign-in page with `psamvault update <site> --login-url <url>`.
+
+- **Where it types.** Only on the entry's own site, its subdomains, and the site of the login URL you saved with it. If a link leads to a sign-in page on another site, nothing is typed there, and psamvault tells you which address to save if that page is right. A few companies whose sign-in page is on another of their own domains are known, such as YouTube and Google. Nothing is typed on a page without encryption, unless you saved an `http://` address for it.
+- **A code or a CAPTCHA.** psamvault says so and leaves it to you. It never tries to solve a CAPTCHA. Finish in the window, and the session is kept for next time.
+- **A refused password.** psamvault says that the site did not accept it, with the site's own words if there are any. The exit code is 1.
+- **Next time.** After a sign-in, the site's cookies are kept in `~/.psamvault/browser_sessions/`, readable only by you, and the next `open` starts signed in. Delete the file of a site to forget it.
+
+Some sites, Google among them, can refuse a sign-in from a browser that a program controls. Sign in to those in your own browser.
+
+With `--headless` there is no window, so the command ends after the sign-in.
 
 > **One-time setup:** After `pipx install psamvault`, `playwright` is not on `PATH` (`playwright install chromium` exits `command not found`). Run the binary inside the pipx environment — it is the Playwright the CLI imports:
 >
@@ -322,6 +331,8 @@ If no login URL is stored for the site, psamvault automatically scans the page f
 > ```
 >
 > Windows (PowerShell): `& "$(pipx environment --value PIPX_LOCAL_VENVS)\psamvault\Scripts\playwright.exe" install chromium`. A virtualenv uses `python -m playwright install chromium` from that environment. A bare Linux server may also need `playwright install-deps chromium` via the same binary, with sudo. See [Browser autofill setup](../installation.md#browser-autofill-setup-one-time).
+>
+> An update of psamvault can bring a newer Playwright, which needs its own browser. `psamvault open` then says so and prints the command to run. The dashboard shows the same command.
 
 | Argument / option | What it does |
 |---|---|
@@ -849,7 +860,7 @@ The browser is opened with a one-time token in the URL fragment. The page exchan
 
 The Origin allow-list is `http://127.0.0.1:<port>`, `http://localhost:<port>` and `http://[::1]:<port>` for the port that was bound. Notes are not in list or detail responses (`has_notes` is). The list derives that flag on this machine from one vault export and one API-key export, which include the ciphertext the lightweight list omits. The browser response does not include the notes text or the ciphertext. Reveal loads the text through the same gate as `get` and `ak-get`, and a save does not replace notes that were never revealed.
 
-The page can sign in, sign out, reset a forgotten password with a recovery code, and restore a machine from a backup passphrase or kit. Those steps run in the local server. `pv login`, `pv logout`, `pv recover`, and `pv restore` in the terminal do the same work and share the OS keychain session.
+The page does what most commands do: passwords, API keys, secure notes, agent permissions, one-time approvals, activity, recovery codes, backups, `rotate-key`, encrypted export and import, and signing in, out or up. It also changes the login password and lists the connected agents (psamvault-mcp 0.9.0 or later), which have no command. The work runs in the local server and shares the OS keychain session with the terminal. `pv configure`, `pv upgrade`, `pv uninstall` and a plain-text export stay in the terminal.
 
 The dashboard is not part of a command group — it is available at the root only. See [Web dashboard](../guides/web-dashboard.md) for the features, the login flow and the keychain interaction.
 
@@ -887,6 +898,8 @@ psamvault upgrade
 ```
 
 Upgrades in place through the tool that owns the install — pipx, or `uv tool`. If the owning tool is not on your PATH, instructions are printed instead.
+
+Right after a release, PyPI can name the new version before pipx and uv can find it. The command then tries again for up to a minute. If that is not enough, nothing has changed: run it again in about 10 minutes.
 
 The command detects whether you are on a pipx install, a `uv tool` install or a source checkout and takes the matching path — including a pre-update snapshot of your psamvault state, stashing of local changes, and rollback hints. See [Upgrading](../guides/upgrading.md).
 
@@ -969,7 +982,7 @@ Declares the process an agent caller: the reveal guardrail refuses secrets (`get
 
 ## Destination allow list
 
-`psamvault-mcp` sends a stored secret only to hosts that entry already owns, plus hosts a human has listed for it. The list is `entries["<entry>"].allow_hosts` in `~/.psamvault/policy.json`. There is no MCP tool that adds a host. These commands are that human action.
+`psamvault-mcp` sends a stored secret only to hosts that entry already owns, plus hosts a human has listed for it. The list is `entries["<entry>"].allow_hosts` in `~/.psamvault/policy.json`. There is no MCP tool that adds a host. These commands are that human action. The dashboard's [Agent permissions](../guides/web-dashboard.md#agent-permissions) page does the same.
 
 This is not the reveal list. `allow_entries`, and `psamvault approve`, decide who may *print* a secret. `allow-host` decides where a secret may be *sent*. It does not print the secret, and listing a host here does not let an agent run `psamvault get`.
 
@@ -1035,7 +1048,7 @@ A bad value already in the file is printed as a warning and is not treated as al
 
 ## MCP tool allow list
 
-`allow_hosts` is where a secret may be sent. `entries["<entry>"].allow_tools` is which MCP tool may use it. The two lists are independent. There is no MCP tool that adds either one.
+`allow_hosts` is where a secret may be sent. `entries["<entry>"].allow_tools` is which MCP tool may use it. The two lists are independent. There is no MCP tool that adds either one. The dashboard's [Agent permissions](../guides/web-dashboard.md#agent-permissions) page changes the same lists.
 
 `mcp_use` in [policy.json](configuration.md#policyjson) says what happens to a tool that is not listed. `audit` records each use and does not refuse it. `enforce` refuses anything not listed. `off` does not consult the list. When the key is absent, the installed psamvault-mcp decides: before 0.7.0 it acts like `audit`, and from 0.7.0 it allows only `use_credential`, `browser_login` and `verify_api_key` for an entry that lists nothing.
 

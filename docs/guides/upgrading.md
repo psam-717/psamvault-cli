@@ -46,7 +46,7 @@ This is the path for a `pipx install psamvault` or a `uv tool install psamvault`
    | pipx | `pipx upgrade psamvault` |
    | `uv tool` | `uv tool upgrade psamvault` |
 
-4. It reads the version back from that same tool and only reports success when the install really moved. If it did not — the recorded source is not the PyPI registry (a URL or a TestPyPI index, say) — it names what it found and offers the reinstall below.
+4. It reads the version back from that same tool and only reports success when the install really moved. Right after a release, PyPI can name a version that pipx and uv cannot find yet. The command then tries again for up to a minute, and if that is not enough it says to run it again in about 10 minutes. If the install did not move for another reason — the recorded source is not the PyPI registry (a URL or a TestPyPI index, say) — it names what it found and offers the reinstall below.
 5. If neither pipx nor `uv tool` owns the install, it says so and stops, naming `pip install --upgrade psamvault` for an install made by plain pip. It never installs a second copy with a different tool: two installs of the same command shadow each other on `PATH`.
 6. If the owning tool is missing from your PATH, the manual equivalent is printed instead of failing silently:
 
