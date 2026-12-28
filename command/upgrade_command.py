@@ -74,8 +74,12 @@ def _browser_sessions_dir() -> Path:
     return Path.home() / ".psamvault" / "browser_sessions"
 
 
-def _browser_can_start() -> tuple[bool, str]:
-    """Start a browser headless in the upgraded interpreter. Never raises."""
+def _browser_can_start() -> tuple[str, str]:
+    """Start a browser headless in the upgraded interpreter.
+
+    Returns ("ready", name), ("missing", reason) when installing Playwright's Chromium
+    can help, or ("failed", reason) for any other failure. Never raises.
+    """
     code = (
         "import asyncio, sys\n"
         "import browser_launch\n"
@@ -84,6 +88,9 @@ def _browser_can_start() -> tuple[bool, str]:
         "    async with async_playwright() as p:\n"
         "        try:\n"
         "            _, name = await browser_launch.launch(p, headless=True)\n"
+        "        except browser_launch.BrowserUnavailable as exc:\n"
+        "            print(exc, file=sys.stderr)\n"
+        "            return 3 if exc.missing else 1\n"
         "        except Exception as exc:\n"
         "            print(exc, file=sys.stderr)\n"
         "            return 1\n"
@@ -98,10 +105,13 @@ def _browser_can_start() -> tuple[bool, str]:
             cwd=str(Path.home()), env={**os.environ, "PYTHONPATH": ""},
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, str(exc)
+        return "failed", str(exc)
+    detail = (proc.stderr or proc.stdout or "").strip()
     if proc.returncode == 0:
-        return True, (proc.stdout or "").strip() or "browser"
-    return False, (proc.stderr or proc.stdout or "").strip()
+        return "ready", (proc.stdout or "").strip() or "browser"
+    if proc.returncode == 3:
+        return "missing", detail
+    return "failed", detail
 
 
 def _install_browser_for_upgrade() -> tuple[int, str]:
@@ -121,8 +131,11 @@ def _provision_browser(no_browser: bool = False) -> None:
     """After an upgrade: make browser sign-in work, but never fail the upgrade."""
     if no_browser or not _browser_sessions_dir().exists():
         return
-    ok, detail = _browser_can_start()
-    if ok:
+    status, detail = _browser_can_start()
+    if status == "ready":
+        return
+    if status != "missing":
+        typer.echo(f"  Browser could not start: {detail or 'unknown error'}", err=True)
         return
     typer.echo("  No browser found for sign-in; downloading Playwright's Chromium...")
     code, output = _install_browser_for_upgrade()
