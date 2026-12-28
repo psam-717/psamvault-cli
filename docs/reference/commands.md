@@ -311,7 +311,7 @@ psamvault open github.com --no-submit     # fill fields but don't click submit
 psamvault open github.com --headless      # run browser without a visible window
 ```
 
-Opens a Chromium window, goes to the entry's login URL, types your saved username and password, sends the form and says how it went. The window stays open until you close it. It is a separate browser from your own, with its own sign-ins.
+Opens Chrome, Edge, or Playwright's Chromium — the first one that starts — and goes to the entry's login URL, types your saved username and password, sends the form and says how it went. The window stays open until you close it. It is a separate browser from your own, with its own sign-ins.
 
 If the entry has no login URL, psamvault opens the site itself and looks for the sign-in form or a link to it. It handles sign-ins in two steps, forms that open on the same page, in a new tab or in a frame, and pages that take a few seconds to appear. If it finds no form, save the address of the sign-in page with `psamvault update <site> --login-url <url>`.
 
@@ -324,19 +324,14 @@ Some sites, Google among them, can refuse a sign-in from a browser that a progra
 
 With `--headless` there is no window, so the command ends after the sign-in.
 
-> **One-time setup:** After `pipx install psamvault`, `playwright` is not on `PATH` (`playwright install chromium` exits `command not found`). Run the binary inside the pipx environment — it is the Playwright the CLI imports:
+> **Browser setup:** Chrome or Edge works as it is. If neither is installed, run `psamvault browser install` to download Playwright's Chromium. `PSAMVAULT_BROWSER` or `--browser` picks `auto`, `chrome`, `msedge` or `chromium`. A bare Linux server may also need `playwright install-deps chromium`, with sudo. See [Browser autofill setup](../installation.md#browser-autofill-setup-one-time).
 >
-> ```bash
-> "$(pipx environment --value PIPX_LOCAL_VENVS)/psamvault/bin/playwright" install chromium
-> ```
->
-> Windows (PowerShell): `& "$(pipx environment --value PIPX_LOCAL_VENVS)\psamvault\Scripts\playwright.exe" install chromium`. A virtualenv uses `python -m playwright install chromium` from that environment. A bare Linux server may also need `playwright install-deps chromium` via the same binary, with sudo. See [Browser autofill setup](../installation.md#browser-autofill-setup-one-time).
->
-> An update of psamvault can bring a newer Playwright, which needs its own browser. `psamvault open` then says so and prints the command to run. The dashboard shows the same command.
+> An update of psamvault can bring a newer Playwright, which needs its own browser. `psamvault upgrade` checks and downloads it when you have used browser sign-in before (`--no-browser` skips it). `psamvault open` and the dashboard show `psamvault browser install` when a browser is missing.
 
 | Argument / option | What it does |
 |---|---|
 | `site` | Site name as stored in your vault, e.g. `github.com` |
+| `--browser` | Which browser to start: `auto`, `chrome`, `msedge`, `chromium` (default: `PSAMVAULT_BROWSER` or `auto`) |
 | `--headless` | Run browser in headless mode |
 | `--no-submit` | Fill credentials but do not click submit |
 | `--json` | Output result as JSON (for programmatic use) |
@@ -347,6 +342,18 @@ With `--headless` there is no window, so the command ends after the sign-in.
 | `--timeout` | Per-step detection timeout in milliseconds `[default: 8000]` |
 
 **When to run it:** when you want to log in somewhere without typing the password. Use the selector flags when the site's form defeats autodetection.
+
+### psamvault browser install
+
+Download Playwright's Chromium for `psamvault open` when Chrome and Edge are not installed.
+
+```bash
+psamvault browser install
+```
+
+Runs `python -m playwright install chromium` in psamvault's own environment with `PLAYWRIGHT_SKIP_BROWSER_GC=1`, so old browsers other programs use are not removed. Chrome and Edge are used first when they start, so most desktops do not need this. On a bare Linux server, `playwright install-deps chromium` may also be needed for system libraries.
+
+**When to run it:** when `psamvault open` or the dashboard says no browser is installed and Chrome or Edge is not available. `psamvault upgrade` runs this check for you when you have used browser sign-in before.
 
 ## API key commands
 
@@ -895,9 +902,10 @@ Check for and install the latest version from PyPI.
 
 ```bash
 psamvault upgrade
+psamvault upgrade --no-browser    # do not check or download the browser afterwards
 ```
 
-Upgrades in place through the tool that owns the install — pipx, or `uv tool`. If the owning tool is not on your PATH, instructions are printed instead.
+Upgrades in place through the tool that owns the install — pipx, or `uv tool`. If the owning tool is not on your PATH, instructions are printed instead. When `~/.psamvault/browser_sessions/` exists and no browser starts, it downloads Playwright's Chromium after the upgrade; a failed browser download never fails the upgrade. `--no-browser` skips that step.
 
 Right after a release, PyPI can name the new version before pipx and uv can find it. The command then tries again for up to a minute. If that is not enough, nothing has changed: run it again in about 10 minutes.
 
@@ -1293,7 +1301,7 @@ Every command in this reference is also reachable through its group:
 | `psamvault vault` | `add`, `get`, `list`, `site-list`, `update`, `delete`, `generate`, `search` |
 | `psamvault recovery` | `generate-codes`, `remaining-codes`, `recover` |
 | `psamvault ak` | `add`, `get`, `list`, `update`, `delete` |
-| `psamvault browser` | `open` |
+| `psamvault browser` | `open`, `install` |
 | `psamvault note` | `add`, `get`, `list`, `update`, `delete` |
 | `psamvault changelog` | `latest`, `all`, `show` |
 | `psamvault backup` | `create`, `verify`, `status`, `rotate`, `revoke`, `restore` |
