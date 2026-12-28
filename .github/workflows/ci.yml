@@ -58,6 +58,7 @@ jobs:
         timeout-minutes: 12
         env:
           PSAMVAULT_BROWSER_TESTS: "1"
+          PSAMVAULT_BROWSER: "chromium"
         run: |
           # -u keeps partial output when a run is killed (a killed buffered run reports nothing at all).
           # The thread timeout method reports a stack blocked in a syscall; the default signal method
@@ -109,18 +110,25 @@ jobs:
         run: |
           $desktop = "$HOME\Desktop"
           New-Item -ItemType Directory -Force $desktop | Out-Null
-          python -m pytest tests/test_dashboard.py tests/test_dashboard_tasks.py tests/test_browser.py -q --timeout=120 --timeout-method=thread
+          python -m pytest tests/test_dashboard.py tests/test_dashboard_tasks.py tests/test_browser.py tests/test_browser_launch.py -q --timeout=120 --timeout-method=thread
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Get-ChildItem $desktop -Filter "psamvault-*.json") { Write-Error "A test wrote to the real Desktop"; exit 1 }
 
-      - name: Sign in to the test websites, in visible browser windows
+      - name: Sign in to the test websites with Edge (visible window)
         timeout-minutes: 8
         env:
           PSAMVAULT_BROWSER_TESTS: "1"
           PSAMVAULT_TEST_VISIBLE: "1"
-        run: |
-          python -m playwright install chromium
-          python -m pytest tests/test_login_flow.py -v --timeout=300 --timeout-method=thread
+          PSAMVAULT_BROWSER: "msedge"
+        run: python -m pytest tests/test_login_flow.py -v --timeout=300 --timeout-method=thread
+
+      - name: Sign in to the test websites with Chrome (visible window)
+        timeout-minutes: 8
+        env:
+          PSAMVAULT_BROWSER_TESTS: "1"
+          PSAMVAULT_TEST_VISIBLE: "1"
+          PSAMVAULT_BROWSER: "chrome"
+        run: python -m pytest tests/test_login_flow.py -v --timeout=300 --timeout-method=thread
 
   docs:
     name: Docs describe real commands

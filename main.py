@@ -49,7 +49,7 @@ app = typer.Typer(
         "  psamvault vault      — credential commands (add, get, update, delete, list)\n"
         "  psamvault ak         — API key commands (ak-add, ak-get, ak-list, ...)\n"
         "  psamvault recovery   — account recovery (generate-codes, recover)\n"
-        "  psamvault browser    — browser autofill (open)\n"
+        "  psamvault browser    - browser autofill (open, install)\n"
         "  psamvault changelog  — view version history\n"
         "  psamvault upgrade    — upgrade psamvault in-place\n"
         "  psamvault note       — secure notes (note-add, note-list, ...)\n"
@@ -118,7 +118,7 @@ app.add_typer(auth_app, name="auth", help="Account commands (signup, login, logo
 app.add_typer(vault_app, name="vault", help="Credential commands (add, get, update, delete, list)")
 app.add_typer(recovery_app, name="recovery", help="Account recovery (generate-codes, recover)")
 app.add_typer(apikey_app, name="ak", help="API key commands (ak-add, ak-get, ak-list, ak-update, ak-delete)")
-app.add_typer(browser_app, name="browser", help="Browser autofill (open)")
+app.add_typer(browser_app, name="browser", help="Browser autofill (open, install)")
 app.add_typer(changelog_app, name="changelog", help="View version history")
 app.add_typer(update_app, name="upgrade", help="Upgrade psamvault in-place")
 app.add_typer(uninstall_app, name="uninstall", help="Uninstall psamvault")

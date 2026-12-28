@@ -12,6 +12,17 @@ from session import get_last_seen_version, set_last_seen_version
 
 
 CHANGELOG: dict[str, list[str]] = {
+    "0.10.3": [
+        "New:   `psamvault open` and Open and sign in start the Chrome or Edge you already have, so most computers",
+        "       need no browser download. Your own profile is not used. `--browser` or PSAMVAULT_BROWSER picks one:",
+        "       auto, chrome, msedge or chromium",
+        "New:   `psamvault browser install` downloads a browser for psamvault when you have neither. It leaves the",
+        "       browsers of other programs alone",
+        "New:   if you have used `psamvault open` before, `psamvault upgrade` checks that a browser still starts,",
+        "       and downloads one when none is installed. `--no-browser` skips this",
+        "Fixed: a browser that is installed but can't start now gives its own error, instead of the advice to",
+        "       install it",
+    ],
     "0.10.2": [
         "New:   the dashboard is rebuilt. `pv dashboard` has a side menu that folds, a dark theme by default, and",
         "       four sets of colours in Settings, each in dark and light",

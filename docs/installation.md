@@ -114,21 +114,19 @@ Export `DBUS_SESSION_BUS_ADDRESS` in every shell that runs psamvault; without it
 
 ## Browser autofill setup (one-time)
 
-**Browser autofill setup (one-time):** if you plan to use `psamvault open`, install the Chromium browser binary after installation. pipx only puts `psamvault` and `pv` on `PATH`. The `playwright` executable stays inside the pipx environment, so `playwright install chromium` fails with `command not found`. Run that environment's binary — it is the same Playwright the installed CLI imports:
+**Browser autofill needs Chrome or Edge, or Playwright's Chromium.** `psamvault open` starts Chrome first, then Edge, then Playwright's Chromium — whichever starts on your computer. Chrome and Edge are installed on most desktops, so usually there is nothing to set up. It does not use your own browser profile or your signed-in sessions; the session it keeps stays in `~/.psamvault/browser_sessions/`.
+
+If neither Chrome nor Edge is installed, or you want Playwright's Chromium, run:
 
 ```bash
-"$(pipx environment --value PIPX_LOCAL_VENVS)/psamvault/bin/playwright" install chromium
+psamvault browser install
 ```
 
-```powershell
-& "$(pipx environment --value PIPX_LOCAL_VENVS)\psamvault\Scripts\playwright.exe" install chromium
-```
+That downloads Playwright's Chromium and leaves browsers other programs use alone. `PSAMVAULT_BROWSER` (or `psamvault open --browser`) chooses one: `auto` (the default), `chrome`, `msedge`, or `chromium`.
 
-A virtualenv or a plain `pip install` uses that environment's Python instead: `python -m playwright install chromium`.
+An update of psamvault can bring a newer Playwright, which needs its own browser. When you have used browser sign-in before, `psamvault upgrade` checks for a working browser and downloads Playwright's Chromium if none starts; pass `--no-browser` to skip that. If a download fails, the upgrade still succeeds and prints `psamvault browser install`. `psamvault open` and **Open and sign in** on the dashboard print the same command when needed.
 
-An update of psamvault can bring a newer Playwright, which needs its own browser. `psamvault open` then prints the command to run, and **Open and sign in** on the dashboard shows it. Run it, and try again.
-
-On a bare Linux server the browser also needs system libraries:
+On a bare Linux server Playwright's Chromium also needs system libraries. That is a separate, sudo step:
 
 ```bash
 sudo "$(pipx environment --value PIPX_LOCAL_VENVS)/psamvault/bin/playwright" install-deps chromium
