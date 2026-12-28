@@ -1,6 +1,9 @@
+import os
 import subprocess
 import sys
 import time
+from pathlib import Path
+
 import typer
 
 from session import SESSION_DIR, set_last_seen_version
@@ -28,7 +31,10 @@ app = typer.Typer(name="upgrade", help="Upgrade psamvault to the latest version"
 
 
 @app.callback(invoke_without_command=True)
-def upgrade(ctx: typer.Context):
+def upgrade(
+    ctx: typer.Context,
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not download the browser after upgrade"),
+):
     """
     Upgrade psamvault to the latest version.
 
@@ -42,10 +48,10 @@ def upgrade(ctx: typer.Context):
         psamvault upgrade
     """
     if ctx.invoked_subcommand is None:
-        _run_update()
+        _run_update(no_browser=no_browser)
 
 
-def _run_update() -> None:
+def _run_update(*, no_browser: bool = False) -> None:
     installed = get_installed_version()
     if not installed and not is_source_install():
         typer.echo(
@@ -56,15 +62,82 @@ def _run_update() -> None:
         raise typer.Exit(code=1)
 
     if is_source_install():
-        _upgrade_source()
+        _upgrade_source(no_browser=no_browser)
     else:
-        _upgrade_pypi()
+        _upgrade_pypi(no_browser=no_browser)
+
+
+# ── Browser dependency after an upgrade ─────────────────────────────────────
+
+
+def _browser_sessions_dir() -> Path:
+    return Path.home() / ".psamvault" / "browser_sessions"
+
+
+def _browser_can_start() -> tuple[bool, str]:
+    """Start a browser headless in the upgraded interpreter. Never raises."""
+    code = (
+        "import asyncio, sys\n"
+        "import browser_launch\n"
+        "from playwright.async_api import async_playwright\n"
+        "async def main():\n"
+        "    async with async_playwright() as p:\n"
+        "        try:\n"
+        "            _, name = await browser_launch.launch(p, headless=True)\n"
+        "        except Exception as exc:\n"
+        "            print(exc, file=sys.stderr)\n"
+        "            return 1\n"
+        "        print(name)\n"
+        "        return 0\n"
+        "raise SystemExit(asyncio.run(main()))\n"
+    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True, text=True, timeout=60,
+            cwd=str(Path.home()), env={**os.environ, "PYTHONPATH": ""},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, str(exc)
+    if proc.returncode == 0:
+        return True, (proc.stdout or "").strip() or "browser"
+    return False, (proc.stderr or proc.stdout or "").strip()
+
+
+def _install_browser_for_upgrade() -> tuple[int, str]:
+    """Download Playwright's Chromium without Playwright's browser cleanup. Never raises."""
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"],
+            env={**os.environ, "PLAYWRIGHT_SKIP_BROWSER_GC": "1"},
+            capture_output=True, text=True, timeout=600,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, str(exc)
+    return proc.returncode, (proc.stderr or proc.stdout or "").strip()
+
+
+def _provision_browser(no_browser: bool = False) -> None:
+    """After an upgrade: make browser sign-in work, but never fail the upgrade."""
+    if no_browser or not _browser_sessions_dir().exists():
+        return
+    ok, detail = _browser_can_start()
+    if ok:
+        return
+    typer.echo("  No browser found for sign-in; downloading Playwright's Chromium...")
+    code, output = _install_browser_for_upgrade()
+    if code == 0:
+        typer.echo("  Browser installed.  psamvault open  can now sign in.")
+        return
+    typer.echo("  ! Browser dependency was not installed. Run:  psamvault browser install", err=True)
+    if output:
+        typer.echo(output[-2000:], err=True)
 
 
 # ── Source track (git pull) ─────────────────────────────────────────────
 
 
-def _upgrade_source() -> None:
+def _upgrade_source(*, no_browser: bool = False) -> None:
     repo_root = _get_git_root()
     if not repo_root:
         typer.echo("  Error: could not locate git repository.\n", err=True)
@@ -161,6 +234,7 @@ def _upgrade_source() -> None:
         )
         raise typer.Exit(code=1)
 
+    _provision_browser(no_browser)
     typer.echo("  Done. Run  psamvault changelog  to see what's new.\n")
 
 
@@ -230,7 +304,7 @@ def _recreate_or_explain(latest: str, info: InstallInfo, *, reason: str) -> None
         raise typer.Exit(code=1)
 
 
-def _upgrade_pypi() -> None:
+def _upgrade_pypi(*, no_browser: bool = False) -> None:
     installed = get_installed_version()
     if not installed:
         typer.echo(
@@ -329,4 +403,5 @@ def _upgrade_pypi() -> None:
 
     set_last_seen_version(latest)
     typer.echo(f"\n  psamvault upgraded to v{latest} successfully.\n")
+    _provision_browser(no_browser)
     typer.echo("  Run  psamvault changelog  to see what's new.\n")
