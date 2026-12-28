@@ -47,7 +47,7 @@ def test_a_browser_that_is_not_installed_is_reported_as_json(no_browser):
     answer = json.loads(result.stdout)
     assert result.exit_code == 1 and answer["success"] is False
     assert answer["failed_at"] == "browser_not_installed"
-    assert answer["install"].endswith("-m playwright install chromium")
+    assert answer["install"] == "psamvault browser install"
     assert answer["install"] in answer["hint"]
 
 
@@ -56,7 +56,8 @@ def test_another_launch_failure_gives_its_first_line(no_browser):
     result = CliRunner().invoke(browser_commands.app, ["open", "--json", "github.com"])
     answer = json.loads(result.stdout)
     assert answer["install"] is None
-    assert answer["hint"] == "The browser could not start: Missing X server"
+    assert answer["hint"].startswith("The browser could not start: ")
+    assert "Missing X server" in answer["hint"]
 
 
 def test_the_terminal_gets_a_sentence_and_no_traceback(no_browser):
@@ -66,17 +67,30 @@ def test_the_terminal_gets_a_sentence_and_no_traceback(no_browser):
     assert "not installed yet" in result.output and "Traceback" not in result.output
 
 
-@pytest.mark.parametrize(("system", "path", "command"), [
-    ("posix", "/usr/bin/python3", "/usr/bin/python3 -m playwright install chromium"),
-    ("posix", "/my venv/python", '"/my venv/python" -m playwright install chromium'),
-    ("nt", r"C:\My venv\python.exe", r'& "C:\My venv\python.exe" -m playwright install chromium'),
-])
-def test_the_install_command_can_be_pasted(monkeypatch, system, path, command):
-    monkeypatch.setattr(browser_commands.os, "name", system)
-    monkeypatch.setattr(browser_commands.sys, "executable", path)
-    found = browser_commands.install_command()
-    monkeypatch.undo()
-    assert found == command
+def test_the_install_command_is_the_short_one():
+    assert browser_commands.install_command() == "psamvault browser install"
+
+
+def test_browser_install_command_runs_the_installer(monkeypatch):
+    seen = []
+    monkeypatch.setattr(browser_commands.browser_launch, "install", lambda: seen.append("installed") or 0)
+    result = CliRunner().invoke(browser_commands.app, ["install"])
+    assert result.exit_code == 0
+    assert seen == ["installed"]
+
+
+def test_open_passes_the_browser_choice_to_the_launcher(window, monkeypatch):
+    seen = {}
+
+    async def launch(playwright, **kwargs):
+        seen.update(kwargs)
+        return MagicMock(contexts=[]), "msedge"
+
+    monkeypatch.setattr(browser_commands.browser_launch, "launch", launch)
+    window(success=True)
+    result = CliRunner().invoke(browser_commands.app, ["open", "--browser", "msedge", "--json", "github.com"])
+    assert result.exit_code == 0
+    assert seen["choice"] == "msedge"
 
 
 @pytest.fixture
