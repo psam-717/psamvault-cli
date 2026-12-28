@@ -1,12 +1,12 @@
 import asyncio
 import json
-import os
 import sys
 from urllib.parse import urlparse
 
 import typer
 
 import api_client
+import browser_launch
 import login_flow
 from entries import VAULT, open_row
 from error_ui import print_error
@@ -27,28 +27,32 @@ def browser_help(ctx: typer.Context):
   open       psamvault open <site>
   open       psamvault open <site> --headless
   open       psamvault open <site> --no-submit
+  install    psamvault browser install
 """)
 
 
 def install_command() -> str:
-    """What downloads the browser for the Playwright that this psamvault uses, ready to paste."""
-    python = sys.executable
-    if " " in python:
-        python = f'& "{python}"' if os.name == "nt" else f'"{python}"'
-    return f"{python} -m playwright install chromium"
+    """What downloads the browser for this psamvault, ready to paste."""
+    return "psamvault browser install"
+
+
+@app.command(name="install")
+def install_browser() -> None:
+    """Download Playwright's Chromium, for computers with no Chrome or Edge."""
+    raise typer.Exit(code=browser_launch.install())
 
 
 def _launch_failure(site: str, exc: Exception) -> dict:
-    """The browser did not start. Playwright needs its own download again after an update."""
+    """The browser did not start. ``missing`` tells whether installing Chromium helps."""
     text = str(exc)
-    missing = "Executable doesn't exist" in text or "playwright install" in text
-    reason = next((line.strip() for line in text.splitlines() if line.strip()), type(exc).__name__)
+    missing = bool(getattr(exc, "missing", False))
+    reason = text or type(exc).__name__
     return {
         **build_result(
             success=False, site=site, steps=[], error_text=text,
             failed_at="browser_not_installed" if missing else "browser_launch_failed",
             hint=(
-                f"The browser for this is not installed yet. Run in a terminal: {install_command()}"
+                f"The browser for this is not installed yet. Run in a terminal: {install_command()}\n{reason}"
                 if missing else f"The browser could not start: {reason}"
             ),
         ),
@@ -70,6 +74,9 @@ def open_site(
     password_selector: str | None = typer.Option(None, "--password-selector", help="CSS selector for the password field"),
     submit_selector: str | None = typer.Option(None, "--submit-selector", help="CSS selector for the submit button"),
     timeout_ms: int = typer.Option(8000, "--timeout", help="Per-step detection timeout in milliseconds"),
+    browser: str | None = typer.Option(
+        None, "--browser", help="Browser to use: auto, chrome, msedge, chromium (or set PSAMVAULT_BROWSER)"
+    ),
     daemon: bool = typer.Option(False, "--daemon", hidden=True, help="Run in daemon mode (stdin/stdout protocol)"),
 ) -> None:
     """Open a browser, navigate to the site's login page, and type your saved credentials."""
@@ -157,19 +164,23 @@ def open_site(
         "no_submit": no_submit,
     }
     try:
-        success = asyncio.run(_sign_in(site, credentials, headless, options, _report, _human))
+        success = asyncio.run(
+            _sign_in(site, credentials, headless, options, _report, _human, browser_choice=browser)
+        )
     except KeyboardInterrupt:
         success = True
     raise typer.Exit(code=0 if success else 1)
 
 
-async def _sign_in(site: str, credentials: dict, headless: bool, options: dict, report, say) -> bool:
+async def _sign_in(
+    site: str, credentials: dict, headless: bool, options: dict, report, say, browser_choice: str | None = None
+) -> bool:
     """Open the browser, sign in, say how it went, and leave the window to the person."""
     from playwright.async_api import async_playwright
 
     async with async_playwright() as playwright:
         try:
-            browser = await playwright.chromium.launch(headless=headless)
+            browser, _name = await browser_launch.launch(playwright, headless=headless, choice=browser_choice)
         except Exception as exc:
             report(_launch_failure(site, exc))
             return False
@@ -245,7 +256,7 @@ async def _run_daemon() -> None:
 
     async with async_playwright() as p:
         try:
-            browser = await p.chromium.launch(headless=False)
+            browser, _name = await browser_launch.launch(p, headless=False)
         except Exception as exc:
             print(json.dumps(_launch_failure("", exc)), flush=True)
             raise typer.Exit(code=1)
