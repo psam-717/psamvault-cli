@@ -317,7 +317,7 @@ def test_upgrade_skips_browser_with_no_browser_flag(wired, monkeypatch, tmp_path
 
 def test_upgrade_skips_download_when_a_browser_starts(wired, monkeypatch, tmp_path, capsys):
     (tmp_path / "browser_sessions").mkdir()
-    monkeypatch.setattr(uc, "_browser_can_start", lambda: (True, "chrome"))
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: ("ready", "chrome"))
     monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: pytest.fail("browser already works"))
     calls = []
     monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
@@ -329,7 +329,7 @@ def test_upgrade_skips_download_when_a_browser_starts(wired, monkeypatch, tmp_pa
 
 def test_upgrade_downloads_chromium_when_no_browser_starts(wired, monkeypatch, tmp_path, capsys):
     (tmp_path / "browser_sessions").mkdir()
-    monkeypatch.setattr(uc, "_browser_can_start", lambda: (False, "none"))
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: ("missing", "none"))
     installs = []
     monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: installs.append(True) or (0, ""))
     calls = []
@@ -344,7 +344,7 @@ def test_upgrade_downloads_chromium_when_no_browser_starts(wired, monkeypatch, t
 
 def test_failed_browser_download_does_not_fail_the_upgrade(wired, monkeypatch, tmp_path, capsys):
     (tmp_path / "browser_sessions").mkdir()
-    monkeypatch.setattr(uc, "_browser_can_start", lambda: (False, "none"))
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: ("missing", "none"))
     monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: (1, "network is down"))
     calls = []
     monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
@@ -356,6 +356,54 @@ def test_failed_browser_download_does_not_fail_the_upgrade(wired, monkeypatch, t
     assert "psamvault browser install" in out.err
     assert "network is down" in out.err
     assert "upgraded to v0.5.7" in out.out
+
+
+@pytest.mark.parametrize("reason", [
+    "Edge: not installed",
+    "PSAMVAULT_BROWSER must be one of auto, chrome, msedge, chromium, not 'bogus'.",
+    "Chrome: Failed to launch; Playwright's Chromium: missing libraries",
+    "Command 'python' timed out after 60 seconds",
+])
+def test_upgrade_does_not_download_when_chromium_cannot_help(wired, monkeypatch, tmp_path, capsys, reason):
+    (tmp_path / "browser_sessions").mkdir()
+    monkeypatch.setattr(uc, "_browser_can_start", lambda: ("failed", reason))
+    monkeypatch.setattr(uc, "_install_browser_for_upgrade", lambda: pytest.fail("must not download"))
+    calls = []
+    monkeypatch.setattr(uc.subprocess, "run", _fake_run(calls))
+
+    uc._upgrade_pypi()
+
+    assert calls == [["pipx", "upgrade", "psamvault"]]
+    out = capsys.readouterr()
+    assert reason in out.err
+    assert "downloading" not in out.out
+    assert "upgraded to v0.5.7" in out.out
+
+
+@pytest.mark.parametrize(("returncode", "stdout", "stderr", "expected"), [
+    (0, "chrome", "", ("ready", "chrome")),
+    (3, "", "Chrome: not installed", ("missing", "Chrome: not installed")),
+    (1, "", "PSAMVAULT_BROWSER must be one of auto, chrome, msedge, chromium, not 'bogus'.",
+     ("failed", "PSAMVAULT_BROWSER must be one of auto, chrome, msedge, chromium, not 'bogus'.")),
+])
+def test_browser_can_start_classifies_the_probe_exit_code(
+    monkeypatch, returncode, stdout, stderr, expected
+):
+    monkeypatch.setattr(
+        uc.subprocess, "run",
+        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, returncode, stdout, stderr),
+    )
+    assert uc._browser_can_start() == expected
+
+
+def test_browser_can_start_timeout_is_a_failure(monkeypatch):
+    def timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 60)
+
+    monkeypatch.setattr(uc.subprocess, "run", timeout)
+    status, detail = uc._browser_can_start()
+    assert status == "failed"
+    assert "timed out" in detail
 
 
 def test_install_browser_for_upgrade_keeps_other_browsers(monkeypatch):
