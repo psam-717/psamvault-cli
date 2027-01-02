@@ -17,6 +17,7 @@ import { post } from "@/state/api";
 import { shade } from "@/state/look";
 import { useVault } from "@/state/vault";
 import { Notice, Waiting } from "./bits";
+import { Logo } from "./logo";
 import { SignIn } from "./sign-in";
 
 type Place = { to: string; label: string; icon: LucideIcon; count?: number };
@@ -56,7 +57,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <Menu />
         <SidebarInset className="min-w-0">
           <div className="flex items-center gap-2 border-b px-3 py-2 md:hidden">
-            <SidebarTrigger aria-label="Open the side menu" /><strong className="font-semibold">psamvault</strong>
+            <SidebarTrigger aria-label="Open the side menu" />
+            <Logo className="size-5 shrink-0 text-[#22c55e]" />
+            <strong className="font-semibold">psamvault</strong>
           </div>
           <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-6 px-4 pt-6 pb-20 md:px-8 md:pt-8">
             {status === "open" && problems.map((problem) => (
@@ -103,7 +106,10 @@ function Menu() {
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <div className="flex h-9 items-center justify-between gap-2 pl-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:pl-0">
-          <strong className="text-base font-semibold text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden">psamvault</strong>
+          <div className="flex min-w-0 items-center gap-2 group-data-[collapsible=icon]:hidden">
+            <Logo className="size-5 shrink-0 text-[#22c55e]" />
+            <strong className="truncate text-base font-semibold text-sidebar-accent-foreground">psamvault</strong>
+          </div>
           <SidebarTrigger
             className="hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-expanded:not-hover:bg-transparent aria-expanded:text-sidebar-accent-foreground dark:hover:bg-sidebar-accent"
             aria-label={slim ? "Open the side menu" : "Collapse the side menu"} aria-expanded={!slim}
