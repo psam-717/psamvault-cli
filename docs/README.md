@@ -26,11 +26,7 @@ These pages are the full documentation. The [project README](../README.md) is th
 ## Reference
 
 - [Commands](reference/commands.md) — every command and subcommand with its flags, examples and when to run it.
-- [Configuration](reference/configuration.md) — every file, path and environment variable: the `~/.psamvault` layout, the OS keychain, `PSAMVAULT_*` variables, `policy.json` and the audit trail.
-
-## Release notes
-
-- [Pre-release fixes for 0.8.0](release-notes/pre-release-fixes-overview.md) — the five fixes found while checking `main` at `c8a5968`, with a link to each fix and its changelog.
+- [Configuration](reference/configuration.md) - every file, path and environment variable: the `~/.psamvault` layout, the OS keychain, `PSAMVAULT_*` variables, `policy.json` and the audit trail.
 
 ## See also
 
