@@ -1,6 +1,5 @@
 "use client";
 
-import { LockKeyhole } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +8,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { post, type SignedIn } from "@/state/api";
 import { useVault } from "@/state/vault";
 import { type Blank, BlankLine, Notice } from "./bits";
+import { Logo } from "./logo";
 import { answersOf, type Answers } from "./question";
 
 const username: Blank = { id: "username", label: "Username" };
@@ -87,7 +87,7 @@ export function SignIn({ why }: { why: string }) {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-6 px-4 py-10">
       <div className="flex items-center gap-2.5 text-base font-semibold">
-        <span className="grid size-8 place-items-center rounded-full bg-primary text-primary-foreground"><LockKeyhole className="size-4" /></span>psamvault
+        <Logo className="size-7 shrink-0 text-[#22c55e]" />psamvault
       </div>
       <Card className="w-full max-w-sm">
         <form key={chosen} onSubmit={submit} className="contents">
